@@ -49,6 +49,7 @@ type DB struct {
 	accessLogFn   func(RequestLog)
 	syslogFn      func(RequestLog)
 	endpointFn    func(RequestLog)
+	auditFn       func(AuditEntry)
 	secretGCM     cipher.AEAD // non-nil = secrets-at-rest encryption active (see secretenc.go)
 	bg            sync.WaitGroup
 }
