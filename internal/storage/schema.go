@@ -33,7 +33,8 @@ func (db *DB) schemaStatements() []string {
 			bot_score    INTEGER NOT NULL DEFAULT 0,
 			cache_status TEXT NOT NULL DEFAULT '',
 			matched_rules TEXT NOT NULL DEFAULT '',
-			h2_fp        TEXT NOT NULL DEFAULT ''
+			h2_fp        TEXT NOT NULL DEFAULT '',
+			node         TEXT NOT NULL DEFAULT ''
 		)`,
 		"CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts)",
 		"CREATE INDEX IF NOT EXISTS idx_requests_ip ON requests(real_ip)",

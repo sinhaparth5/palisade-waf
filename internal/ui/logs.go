@@ -119,6 +119,7 @@ func (h *Handler) LogDetail(c *echo.Context) error {
 		"visitor_id":       d.VisitorID,
 		"bot_score":        d.BotScore,
 		"cache_status":     d.CacheStatus,
+		"node":             d.Node,
 		"headers":          headers,
 		"matched_rules":    matched,
 		"has_threat_score": hasThreat,
