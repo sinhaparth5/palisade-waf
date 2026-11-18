@@ -145,8 +145,7 @@ func (c *Checker) warn(err error) {
 
 // Password returns the password a login request carries: HTTP Basic auth
 // first, else the first non-empty field of fields (DefaultFields when empty)
-// in a form or JSON body. JSON is searched at any depth, so
-// {"user":{"password":"…"}} works.
+// in a form or JSON body.
 func Password(r *http.Request, body []byte, fields []string) string {
 	if len(fields) == 0 {
 		fields = DefaultFields
@@ -158,7 +157,8 @@ func Password(r *http.Request, body []byte, fields []string) string {
 }
 
 // Field returns the first non-empty field of fields in a form or JSON body,
-// searched like Password's.
+// matched case-insensitively. JSON is searched at any depth, so
+// {"user":{"password":"…"}} works.
 func Field(r *http.Request, body []byte, fields []string) string {
 	if len(body) == 0 {
 		return ""

@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"palisade/internal/ext"
 	"palisade/internal/notify/metrics"
 	"palisade/internal/security/adaptive"
 	"palisade/internal/security/asn"
@@ -769,6 +770,21 @@ func (h *Handler) Handle(c *echo.Context) error {
 				result = &hit
 			}
 			mark("malware")
+		}
+	}
+	// 5.7 Login add-ons (internal/ext), e.g. account takeover defense.
+	if login && !trusted && ext.OnLogin != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if v := ext.OnLogin(r, loginBody(r), appName, clientIP); v != nil {
+			if v.Status != 0 {
+				mark("login")
+				h.logBlocked(r, appName, clientIP, country, v.Status, 0, v.Action, time.Since(start), meta)
+				return c.Blob(v.Status, v.ContentType, v.Body)
+			}
+			if v.Action != "" && result.Action == "" {
+				hit := *result
+				hit.Action = v.Action
+				result = &hit
+			}
 		}
 	}
 	if seqFailed && result.Action == "" {
