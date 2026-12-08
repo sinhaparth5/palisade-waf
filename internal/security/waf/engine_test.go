@@ -158,10 +158,9 @@ func TestInspectionFor(t *testing.T) {
 // leaves a JavaScript body completely unread so it can stream to an S3-style
 // backend, while the default policy still applies to other services.
 func TestCheckAllowsLargeJavaScriptUpload(t *testing.T) {
-	// The service engine builder also removes 911100 and 920420 when this
-	// option is on: S3 PutObject needs PUT and JavaScript is outside CRS's
-	// default content-type allow-list.
-	e, err := New(config.WAFConfig{Enabled: true}, []int{911100, 920420})
+	// The service engine builder also removes 920420 when this option is on:
+	// JavaScript is outside CRS's default content-type allow-list.
+	e, err := New(config.WAFConfig{Enabled: true}, []int{920420})
 	if err != nil {
 		t.Fatalf("engine init: %v", err)
 	}
@@ -204,13 +203,12 @@ func TestCheckAllowsLargeJavaScriptUpload(t *testing.T) {
 // counting reader proves Check never pulled a byte off the wire, and the body
 // must still be forwardable in full afterwards.
 func TestCheckStreamsUninspectableBody(t *testing.T) {
-	// CRS scores the request line itself here — 911100 rejects PUT (its
-	// allowed-methods policy is GET/HEAD/POST/OPTIONS) and 920420 rejects a
-	// content type outside its allow-list — and either alone crosses the
-	// inbound anomaly threshold. Both are header-phase policy an operator
-	// tunes per service; excluding them is what leaves this test asserting
-	// the one thing the gate is responsible for, the body.
-	e, err := New(config.WAFConfig{Enabled: true}, []int{911100, 920420})
+	// CRS scores the request line itself here — 920420 rejects a content
+	// type outside its allow-list, which alone crosses the inbound anomaly
+	// threshold. It's header-phase policy an operator tunes per service;
+	// excluding it leaves this test asserting the one thing the gate is
+	// responsible for, the body.
+	e, err := New(config.WAFConfig{Enabled: true}, []int{920420})
 	if err != nil {
 		t.Fatalf("engine init: %v", err)
 	}

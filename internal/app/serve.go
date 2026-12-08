@@ -633,11 +633,11 @@ func buildWAFAll(db *storage.DB, wafCfg config.WAFConfig) (*waf.Engine, map[stri
 			return nil, nil, err
 		}
 		merged := append(append([]int{}, globalIDs...), svcIDs...)
-		// CRS 920420 rejects JavaScript media types and 911100 rejects PUT
-		// before body inspection. The upload toggle deliberately permits
-		// both parts of S3 PutObject; all other header rules stay enabled.
+		// CRS 920420 rejects JavaScript media types before body inspection;
+		// the upload toggle permits them for S3 PutObject (PUT itself is
+		// allowed for every service, issue #373). Other header rules stay.
 		if opts.allowLargeJS {
-			merged = append(merged, 911100, 920420)
+			merged = append(merged, 920420)
 		}
 		eng, err := waf.NewWithDirectives(wafCfg, merged, globalCustom+"\n"+svcCustom[name])
 		if err != nil {

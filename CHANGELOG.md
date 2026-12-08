@@ -14,6 +14,8 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+- (#373) Default CRS allowed_methods blocks PUT/PATCH/DELETE/WebDAV
+
 ## [3.5.2] - 2026-11-25
 
 - (#361) Add dissolve-style art to the React dashboard
