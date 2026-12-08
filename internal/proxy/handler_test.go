@@ -162,8 +162,8 @@ func TestXSSBlockedByWAF(t *testing.T) {
 }
 
 // TestPerServiceWAFException confirms a rule exception scoped to one service
-// (911100, "Method is not allowed by policy" — CRS's default allowed_methods
-// excludes PATCH/PUT/DELETE) only applies to that service's requests; a
+// (911100, "Method is not allowed by policy", which still refuses TRACE)
+// only applies to that service's requests; a
 // different service sharing the same WAF still gets blocked by the rule.
 func TestPerServiceWAFException(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +215,7 @@ func TestPerServiceWAFException(t *testing.T) {
 	h := proxy.NewHandler(reg, defaultEngine, wafByService, db, ipbl, geoBl, rl, nil, nil, nil, nil)
 	e := echo.New()
 
-	req := httptest.NewRequest(http.MethodPatch, "/open/posts/1", nil)
+	req := httptest.NewRequest(http.MethodTrace, "/open/posts/1", nil)
 	req.Header.Set("X-Real-IP", "1.2.3.4")
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
@@ -223,16 +223,16 @@ func TestPerServiceWAFException(t *testing.T) {
 		t.Fatalf("Handle returned error: %v", err)
 	}
 	if rec.Code != http.StatusOK {
-		t.Errorf("open-svc PATCH: expected 200 (911100 disabled for this service), got %d", rec.Code)
+		t.Errorf("open-svc TRACE: expected 200 (911100 disabled for this service), got %d", rec.Code)
 	}
 
-	req2 := httptest.NewRequest(http.MethodPatch, "/restricted/posts/1", nil)
+	req2 := httptest.NewRequest(http.MethodTrace, "/restricted/posts/1", nil)
 	req2.Header.Set("X-Real-IP", "1.2.3.4")
 	rec2 := httptest.NewRecorder()
 	c2 := e.NewContext(req2, rec2)
 	_ = h.Handle(c2)
 	if rec2.Code != http.StatusForbidden {
-		t.Errorf("restricted-svc PATCH: expected 403 (911100 still enforced globally), got %d", rec2.Code)
+		t.Errorf("restricted-svc TRACE: expected 403 (911100 still enforced globally), got %d", rec2.Code)
 	}
 }
 

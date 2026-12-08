@@ -165,6 +165,15 @@ var argsLimitRule = fmt.Sprintf(`SecRule ARGUMENTS_LIMIT_REACHED "@eq 1" \
     "id:%d,phase:2,t:none,deny,status:400,log,severity:'WARNING',msg:'Too many arguments to inspect'"
 `, ArgsLimitRuleID)
 
+// allowedMethodsRule widens CRS's GET/HEAD/POST/OPTIONS default (issue #373):
+// rule 911100 scores 5, the blocking threshold, so PUT, PATCH, DELETE and
+// WebDAV were blocked on their own. These are CRS's own REST and WebDAV
+// suggestions plus REPORT/SEARCH (CalDAV, CardDAV). It must sit between the
+// setup and rule includes, since 901160 sets the default only when unset.
+// TRACE, CONNECT and the like stay blocked; a service narrows its methods
+// with the request policy (issue #282).
+const allowedMethodsRule = `SecAction "id:900200,phase:1,pass,t:none,nolog,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE CHECKOUT COPY LOCK MERGE MKACTIVITY MKCOL MOVE PROPFIND PROPPATCH UNLOCK REPORT SEARCH'"`
+
 // NewWithDirectives is New plus extra directives loaded last, after CRS and
 // any rules dir — the WAF Rules dry-run (issue #8) uses it to compile a
 // candidate rule snippet into a throwaway engine that never sees live traffic.
@@ -187,13 +196,14 @@ func NewWithDirectives(cfg config.WAFConfig, disabledRuleIDs []int, extra string
 	directives := rxPreFilter + vpatchDirectives() + argsLimitRule + fmt.Sprintf(`
 Include @coraza.conf-recommended
 Include @crs-setup.conf.example
+%s
 Include @owasp_crs/*.conf
 SecRuleEngine On
 SecRequestBodyAccess On
 SecRequestBodyLimit %d
 SecRequestBodyLimitAction Reject
 SecDebugLogLevel 0
-`, MaxMultipartLimit) + responseDirectives
+`, allowedMethodsRule, MaxMultipartLimit) + responseDirectives
 	if len(disabledRuleIDs) > 0 {
 		ids := make([]string, len(disabledRuleIDs))
 		for i, id := range disabledRuleIDs {
