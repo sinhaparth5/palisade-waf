@@ -14,11 +14,9 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+## [3.5.3] - 2026-12-08
+
 - (#373) Default CRS allowed_methods blocks PUT/PATCH/DELETE/WebDAV
 
-## [3.5.2] - 2026-11-25
-
-- (#361) Add dissolve-style art to the React dashboard
-
-[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.2...main
-[3.5.2]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.1...v3.5.2
+[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.3...main
+[3.5.3]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.2...v3.5.3
