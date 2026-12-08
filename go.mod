@@ -6,12 +6,12 @@ toolchain go1.27.3
 
 require (
 	github.com/corazawaf/coraza/v3 v3.8.1
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/goccy/go-yaml v1.19.2
 	github.com/ip2location/ip2proxy-go/v4 v4.2.0
-	github.com/kaptinlin/jsonschema v0.9.10
+	github.com/kaptinlin/jsonschema v0.9.11
 	github.com/klauspost/compress v1.20.5
 	github.com/labstack/echo/v5 v5.4.7
 	github.com/oschwald/geoip2-golang v1.13.0
@@ -22,7 +22,7 @@ require (
 	golang.org/x/crypto v0.59.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/text v0.44.0
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -55,7 +55,7 @@ require (
 	github.com/valllabh/ocsf-schema-golang v1.0.3 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
