@@ -174,6 +174,27 @@ var argsLimitRule = fmt.Sprintf(`SecRule ARGUMENTS_LIMIT_REACHED "@eq 1" \
 // with the request policy (issue #282).
 const allowedMethodsRule = `SecAction "id:900200,phase:1,pass,t:none,nolog,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE CHECKOUT COPY LOCK MERGE MKACTIVITY MKCOL MOVE PROPFIND PROPPATCH UNLOCK REPORT SEARCH'"`
 
+// webdavBodyRules lets ordinary WebDAV, CalDAV and CardDAV bodies through
+// (issue #375). Like allowedMethodsRule, both rules sit between the CRS
+// setup and rule includes.
+//
+// 900220 widens CRS's content-type allow-list (920420 scores 5 on its own) on
+// the methods that upload or query files: Nextcloud's desktop client PUTs
+// application/octet-stream, CalDAV/CardDAV clients PUT text/calendar and
+// text/vcard, and the Nextcloud web UI sends PROPFIND/REPORT XML as
+// text/plain. POST keeps the CRS list.
+//
+// 900221 parses a text/* body other than text/xml (XML via 200000) on those
+// methods as RAW. Without it CRS 901340 forces the body variable and Coraza
+// falls back to URLENCODED, so "<?xml version" became an argument name
+// (941100, 941130) and iCalendar's CRLFs tripped 921150. RAW keeps the body in
+// REQUEST_BODY only. POST keeps the form fallback, so a text/plain post is
+// still inspected as ARGS.
+const webdavBodyRules = `SecRule REQUEST_METHOD "@rx ^(?:PUT|PROPFIND|PROPPATCH|REPORT|SEARCH|LOCK)$" "id:900220,phase:1,pass,t:none,nolog,setvar:'tx.allowed_request_content_type=|application/x-www-form-urlencoded| |multipart/form-data| |text/xml| |application/xml| |application/soap+xml| |application/json| |application/octet-stream| |text/plain| |text/calendar| |text/vcard|'"
+SecRule REQUEST_METHOD "@rx ^(?:PUT|PROPFIND|PROPPATCH|REPORT|SEARCH|LOCK)$" "id:900221,phase:1,pass,t:none,nolog,chain"
+    SecRule REQUEST_HEADERS:Content-Type "@rx ^\s*text/" "t:none,t:lowercase,chain"
+    SecRule REQUEST_HEADERS:Content-Type "!@rx ^\s*text/xml\b" "t:none,t:lowercase,ctl:requestBodyProcessor=RAW"`
+
 // NewWithDirectives is New plus extra directives loaded last, after CRS and
 // any rules dir — the WAF Rules dry-run (issue #8) uses it to compile a
 // candidate rule snippet into a throwaway engine that never sees live traffic.
@@ -197,13 +218,14 @@ func NewWithDirectives(cfg config.WAFConfig, disabledRuleIDs []int, extra string
 Include @coraza.conf-recommended
 Include @crs-setup.conf.example
 %s
+%s
 Include @owasp_crs/*.conf
 SecRuleEngine On
 SecRequestBodyAccess On
 SecRequestBodyLimit %d
 SecRequestBodyLimitAction Reject
 SecDebugLogLevel 0
-`, allowedMethodsRule, MaxMultipartLimit) + responseDirectives
+`, allowedMethodsRule, webdavBodyRules, MaxMultipartLimit) + responseDirectives
 	if len(disabledRuleIDs) > 0 {
 		ids := make([]string, len(disabledRuleIDs))
 		for i, id := range disabledRuleIDs {

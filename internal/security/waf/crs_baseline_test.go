@@ -36,6 +36,14 @@ func TestCRSBaseline(t *testing.T) {
 		{"webdav mkcol", "MKCOL", "/remote.php/dav/files/jane/photos", "", "", false},
 		{"caldav report", "REPORT", "/remote.php/dav/calendars/jane/personal/", "application/xml", `<?xml version="1.0"?><c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav"/>`, false},
 
+		// Issue #375: WebDAV bodies with the types real clients send.
+		{"nextcloud ui propfind", "PROPFIND", "/remote.php/dav/files/jane/", "text/plain;charset=UTF-8", "<?xml version=\"1.0\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:nc=\"http://nextcloud.org/ns\">\n  <d:prop><d:getetag/><d:resourcetype/><oc:fileid/><oc:permissions/><nc:has-preview/></d:prop>\n</d:propfind>", false},
+		{"caldav put", "PUT", "/remote.php/dav/calendars/jane/personal/x.ics", "text/calendar;charset=utf-8", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1@example.com\r\nSUMMARY:Dentist\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", false},
+		{"carddav put", "PUT", "/remote.php/dav/addressbooks/users/jane/contacts/x.vcf", "text/vcard", "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jane Doe\r\nEND:VCARD\r\n", false},
+		{"desktop client put", "PUT", "/remote.php/dav/files/jane/notes.md", "application/octet-stream", "# notes", false},
+		{"text/plain post xss", "POST", "/comment", "text/plain", "q=<script>alert(1)</script>", true},
+		{"octet-stream post", "POST", "/upload", "application/octet-stream", "x", true},
+
 		{"home page", "GET", "/", "", "", false},
 		{"static asset", "GET", "/assets/app.3f9a1c.js", "", "", false},
 		{"search with apostrophe", "GET", "/search?q=O%27Reilly+books", "", "", false},

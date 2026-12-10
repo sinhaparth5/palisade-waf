@@ -14,6 +14,8 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+- (#375) WebDAV/CalDAV still blocked after #373: 920420 content types, and text/* bodies parsed as URLENCODED
+
 ## [3.5.3] - 2026-12-08
 
 - (#373) Default CRS allowed_methods blocks PUT/PATCH/DELETE/WebDAV
