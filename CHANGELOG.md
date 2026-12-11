@@ -14,6 +14,8 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+- (#377) Nextcloud Sync of files like .vscode, .git/, ... gets blocked
+
 ## [3.5.4] - 2026-12-10
 
 - (#375) WebDAV/CalDAV still blocked after #373: 920420 content types, and text/* bodies parsed as URLENCODED

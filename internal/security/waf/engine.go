@@ -195,6 +195,15 @@ SecRule REQUEST_METHOD "@rx ^(?:PUT|PROPFIND|PROPPATCH|REPORT|SEARCH|LOCK)$" "id
     SecRule REQUEST_HEADERS:Content-Type "@rx ^\s*text/" "t:none,t:lowercase,chain"
     SecRule REQUEST_HEADERS:Content-Type "!@rx ^\s*text/xml\b" "t:none,t:lowercase,ctl:requestBodyProcessor=RAW"`
 
+// davFilesRule turns off 930130 (restricted file names: .git/, .env,
+// .htaccess, .vscode, ...) under Nextcloud's and ownCloud's DAV trees (issue
+// #377). There those names are synced user files kept outside the web root,
+// and a 403 on one fails the client's whole directory listing. The prefix
+// before /remote.php or /public.php may hold no dot, so a dotfile can't sit
+// in front of the DAV tree; traversal is still 930100/930110's. Other WebDAV
+// servers get a per-service rule exception for 930130.
+const davFilesRule = `SecRule REQUEST_FILENAME "@rx ^[^.]*/(?:remote|public)\.php/(?:web)?dav/" "id:900222,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=930130"`
+
 // NewWithDirectives is New plus extra directives loaded last, after CRS and
 // any rules dir — the WAF Rules dry-run (issue #8) uses it to compile a
 // candidate rule snippet into a throwaway engine that never sees live traffic.
@@ -219,13 +228,14 @@ Include @coraza.conf-recommended
 Include @crs-setup.conf.example
 %s
 %s
+%s
 Include @owasp_crs/*.conf
 SecRuleEngine On
 SecRequestBodyAccess On
 SecRequestBodyLimit %d
 SecRequestBodyLimitAction Reject
 SecDebugLogLevel 0
-`, allowedMethodsRule, webdavBodyRules, MaxMultipartLimit) + responseDirectives
+`, allowedMethodsRule, webdavBodyRules, davFilesRule, MaxMultipartLimit) + responseDirectives
 	if len(disabledRuleIDs) > 0 {
 		ids := make([]string, len(disabledRuleIDs))
 		for i, id := range disabledRuleIDs {

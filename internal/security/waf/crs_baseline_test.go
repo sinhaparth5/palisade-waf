@@ -44,6 +44,16 @@ func TestCRSBaseline(t *testing.T) {
 		{"text/plain post xss", "POST", "/comment", "text/plain", "q=<script>alert(1)</script>", true},
 		{"octet-stream post", "POST", "/upload", "application/octet-stream", "x", true},
 
+		// Issue #377: synced dotfiles pass under Nextcloud's DAV tree only.
+		{"dav propfind .git", "PROPFIND", "/remote.php/dav/files/jane/proj/.git/config", "", "", false},
+		{"dav get .env", "GET", "/remote.php/webdav/proj/.env.local", "", "", false},
+		{"dav put .vscode", "PUT", "/cloud/remote.php/dav/files/jane/.vscode/settings.json", "application/octet-stream", "{}", false},
+		{"public dav .htaccess", "PROPFIND", "/public.php/dav/files/tok/.htaccess", "", "", false},
+		{"dav .DS_Store", "DELETE", "/remote.php/dav/files/jane/.DS_Store", "", "", false},
+		{"site .git/config", "GET", "/.git/config", "", "", true},
+		{"site .env", "GET", "/app/.env", "", "", true},
+		{"dotfile before dav", "GET", "/.git/config/remote.php/dav/x", "", "", true},
+
 		{"home page", "GET", "/", "", "", false},
 		{"static asset", "GET", "/assets/app.3f9a1c.js", "", "", false},
 		{"search with apostrophe", "GET", "/search?q=O%27Reilly+books", "", "", false},
