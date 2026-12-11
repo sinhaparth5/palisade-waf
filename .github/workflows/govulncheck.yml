@@ -25,12 +25,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # Same Go as the release builds in ci.yml, so stdlib findings match
-      # what actually ships.
+      # Same Go as the release builds in ci.yml (go.mod's toolchain line), so
+      # stdlib findings match what actually ships. setup-go sets
+      # GOTOOLCHAIN=local, so the version must come from go-version-file.
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version-file: go.mod
           cache: true
 
 

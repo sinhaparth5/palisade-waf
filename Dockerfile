@@ -10,6 +10,8 @@ COPY static/css/ledger.css /src/static/css/ledger.css
 RUN bun run build
 
 FROM golang:1.27-alpine AS builder
+# The image pins GOTOOLCHAIN=local; auto builds with go.mod's toolchain line.
+ENV GOTOOLCHAIN=auto
 RUN apk add --no-cache ca-certificates
 WORKDIR /src
 COPY go.mod go.sum ./
