@@ -14,6 +14,8 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+- (#378) Feature request: pqc only
+
 ## [3.5.5] - 2026-12-11
 
 - (#377) Nextcloud Sync of files like .vscode, .git/, ... gets blocked

@@ -45,6 +45,7 @@ make tag VERSION=v1.0.0  # roll CHANGELOG, commit, tag, push -> release workflow
 ```
 --listen :8080   --listen-tls   --listen-h3 (needs --listen-tls; --h3-advertise-port for Alt-Svc behind a port mapping)   --trusted-proxies ip,cidr
 --trusted-crawlers ua=cidr[,cidr];ua2=ip   --google-fetchers (Google's own IPs skip the challenge)   --db waf.db
+--tls-pqc-only (TLS 1.3 with post-quantum hybrid key exchange only, HTTPS and HTTP/3)
 --certs ./certs   --waf-rules dir   --geo-db path (empty = bundled)   --proxy-db path (IP2Proxy BIN, optional)   --retention 30 (0 = forever)
 --prune-interval 0 (Docker passes 24h)   --tls-cert/--tls-key (reread within a minute of a change, `certFile`)   --access-log path (+ -max-size-mb, -max-backups)
 --db-key-file path (encrypt secrets at rest)

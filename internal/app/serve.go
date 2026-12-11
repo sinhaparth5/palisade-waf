@@ -83,6 +83,7 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 	pruneInterval := fs.Duration("prune-interval", 0, "prune request logs older than --retention in-process at this interval, e.g. 24h (0 = off; for deployments with no external scheduler, like Docker)")
 	tlsCert := fs.String("tls-cert", "", "PEM certificate file for HTTPS fallback (self-signed)")
 	tlsKey := fs.String("tls-key", "", "PEM private key file for HTTPS fallback (self-signed)")
+	pqcOnly := fs.Bool("tls-pqc-only", false, "HTTPS and HTTP/3 accept only TLS 1.3 with post-quantum hybrid key exchange (X25519MLKEM768 etc.); clients without it fail the handshake")
 	accessLogPath := fs.String("access-log", "", "nginx-style access log file path, - for stdout without rotation (empty = disabled)")
 	accessLogMaxSizeMB := fs.Int("access-log-max-size-mb", 100, "rotate access log after this many MB")
 	accessLogMaxBackups := fs.Int("access-log-max-backups", 5, "number of rotated access log files to keep")
@@ -136,6 +137,7 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 	cfg.TLS.CacheDir = *certsDir
 	cfg.TLS.FallbackCertFile = *tlsCert
 	cfg.TLS.FallbackKeyFile = *tlsKey
+	cfg.TLS.PQCOnly = *pqcOnly
 	cfg.WAF.RulesDir = *wafRules
 	cfg.Geo.DBPath = *geoDBPath
 	cfg.DB.LogRetentionDays = *retention
@@ -784,6 +786,9 @@ func startTLS(ctx context.Context, s *http.Server, e *echo.Echo, cfg *config.Con
 	// http.Server only enables HTTP/2 on a non-nil TLSConfig that offers
 	// "h2", and per-SNI configs (mTLS) are cloned from this one.
 	base := &tls.Config{GetCertificate: getCert, NextProtos: []string{"h2", "http/1.1"}}
+	if cfg.TLS.PQCOnly {
+		pqcOnly(base)
+	}
 	// Capture the ClientHello for the connection's JA4 fingerprint, read
 	// back by the proxy handler per request. SNI names with an mTLS policy
 	// also get a config that asks for a client cert (issue #191); HTTP/3
@@ -814,6 +819,14 @@ func startTLS(ctx context.Context, s *http.Server, e *echo.Echo, cfg *config.Con
 	listening("https", tlsLn.Addr())
 	log.Printf("palisade TLS on %s (waf=%v, apps=%d)", tlsLn.Addr(), cfg.WAF.Enabled, appCount)
 	return serveUntil(ctx, s, tls.NewListener(connLimit.Listener(tlsLn), s.TLSConfig), append(servers, s))
+}
+
+// pqcOnly limits c to TLS 1.3 with the post-quantum key exchanges (issue
+// #378). Clones (mTLS hosts, HTTP/3) inherit it. ACME is unaffected: it
+// validates over HTTP-01 on the plain listener.
+func pqcOnly(c *tls.Config) {
+	c.MinVersion = tls.VersionTLS13
+	c.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024}
 }
 
 // forgetConn drops the per-connection JA4/geo/ASN entries once a connection ends.

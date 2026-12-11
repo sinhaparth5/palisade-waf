@@ -42,6 +42,7 @@ type TLSConfig struct {
 	CacheDir         string // where Let's Encrypt certs are cached
 	FallbackCertFile string // PEM cert used when no per-service/ACME cert matches (self-signed)
 	FallbackKeyFile  string // matching private key for FallbackCertFile
+	PQCOnly          bool   // TLS 1.3 with post-quantum key exchange only (issue #378)
 }
 
 type GeoConfig struct {

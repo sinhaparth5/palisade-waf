@@ -190,6 +190,41 @@ func TestServeTLS(t *testing.T) {
 	}
 }
 
+// TestServeTLSPQCOnly: --tls-pqc-only refuses classical key exchange and
+// TLS 1.2 (issue #378).
+func TestServeTLSPQCOnly(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := filepath.Join(dir, "c.pem"), filepath.Join(dir, "k.pem")
+	if err := runGencert([]string{"--cert", cert, "--key", key, "--hosts", "127.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	s := startServe(t, []string{
+		"--db", filepath.Join(dir, "waf.db"), "--certs", filepath.Join(dir, "certs"), "--listen", "127.0.0.1:0",
+		"--listen-tls", "127.0.0.1:0", "--tls-cert", cert, "--tls-key", key, "--tls-pqc-only",
+	}, "redirect", "https")
+	dial := func(c *tls.Config) (tls.CurveID, error) {
+		c.InsecureSkipVerify = true //nolint:gosec // self-signed test cert
+		conn, err := tls.Dial("tcp", s.addr["https"], c)
+		if err != nil {
+			return 0, err
+		}
+		defer conn.Close()
+		return conn.ConnectionState().CurveID, nil
+	}
+	if curve, err := dial(&tls.Config{}); err != nil || curve != tls.X25519MLKEM768 {
+		t.Errorf("default client: %v %v", curve, err)
+	}
+	if _, err := dial(&tls.Config{CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256}}); err == nil {
+		t.Error("classical key exchange accepted")
+	}
+	if _, err := dial(&tls.Config{MaxVersion: tls.VersionTLS12}); err == nil {
+		t.Error("TLS 1.2 accepted")
+	}
+	if err := s.stop(); err != nil {
+		t.Fatalf("serve = %v", err)
+	}
+}
+
 // TestServeStartupErrors: every bad flag, file or taken port stops startup
 // with an error instead of a half-running server.
 func TestServeStartupErrors(t *testing.T) {
