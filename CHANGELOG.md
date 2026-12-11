@@ -14,11 +14,9 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+## [3.5.6] - 2026-12-11
+
 - (#378) Feature request: pqc only
 
-## [3.5.5] - 2026-12-11
-
-- (#377) Nextcloud Sync of files like .vscode, .git/, ... gets blocked
-
-[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.5...main
-[3.5.5]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.4...v3.5.5
+[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.6...main
+[3.5.6]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.5...v3.5.6
