@@ -14,11 +14,9 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+## [3.5.5] - 2026-12-11
+
 - (#377) Nextcloud Sync of files like .vscode, .git/, ... gets blocked
 
-## [3.5.4] - 2026-12-10
-
-- (#375) WebDAV/CalDAV still blocked after #373: 920420 content types, and text/* bodies parsed as URLENCODED
-
-[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.4...main
-[3.5.4]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.3...v3.5.4
+[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.5...main
+[3.5.5]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.4...v3.5.5
