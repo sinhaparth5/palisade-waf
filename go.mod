@@ -1,6 +1,6 @@
 module palisade
 
-go 1.27.0
+go 1.27.4
 
 toolchain go1.27.5
 
@@ -11,7 +11,7 @@ require (
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/goccy/go-yaml v1.19.2
 	github.com/ip2location/ip2proxy-go/v4 v4.2.0
-	github.com/kaptinlin/jsonschema v0.9.11
+	github.com/kaptinlin/jsonschema v0.9.14
 	github.com/klauspost/compress v1.20.5
 	github.com/labstack/echo/v5 v5.4.7
 	github.com/oschwald/geoip2-golang v1.13.0
@@ -19,9 +19,9 @@ require (
 	github.com/prometheus/client_model v0.6.3
 	github.com/quic-go/quic-go v0.66.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.64.0
 )
 
@@ -57,7 +57,7 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	lukechampine.com/uint128 v1.2.0 // indirect
