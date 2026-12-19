@@ -14,6 +14,8 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+- Threat Intel: NetAPI Compromised IPs preset (addresses that attacked its honeypot sensors in the last 48 hours, refreshed hourly)
+
 ## [3.5.6] - 2026-12-11
 
 - (#378) Feature request: pqc only

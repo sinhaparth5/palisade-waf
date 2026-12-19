@@ -28,6 +28,7 @@ var threatIntelPresets = []intelPreset{
 	{"Spamhaus DROP", "https://www.spamhaus.org/drop/drop.txt", 24},
 	{"Feodo Tracker", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", 12},
 	{"CINS Score", "http://cinsscore.com/list/ci-badguys.txt", 24},
+	{"NetAPI Compromised IPs", "https://netapi.com/api2/netapi-compromised-ips.txt", 1},
 }
 
 // intelView is a source as the React Threat Intel page shows it. A CrowdSec
