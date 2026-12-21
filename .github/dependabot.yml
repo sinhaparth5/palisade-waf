@@ -12,6 +12,11 @@ updates:
     labels:
       - "dependencies"
       - "go"
+    ignore:
+      # v3.8.2 calls jsonschema's GetUnresolvedReferenceURIs, gone in the
+      # kaptinlin/jsonschema v0.9 we use directly; drop once coraza catches up.
+      - dependency-name: "github.com/corazawaf/coraza/v3"
+        versions: ["3.8.2"]
     commit-message:
       prefix: "deps(go)"
       include: "scope"
@@ -34,6 +39,11 @@ updates:
     labels:
       - "dependencies"
       - "javascript"
+    ignore:
+      # jsdom 31.2+ calls undici's interceptors.decompress, which Bun's built-in
+      # undici lacks, so `bun run smoke` crashes; drop once Bun has it.
+      - dependency-name: "jsdom"
+        versions: [">=31.2.0"]
     commit-message:
       prefix: "deps(web)"
       include: "scope"
