@@ -14,11 +14,9 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+## [3.5.7] - 2026-12-21
+
 - Dependency updates
 
-## [3.5.6] - 2026-12-11
-
-- (#378) Feature request: pqc only
-
-[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.6...main
-[3.5.6]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.5...v3.5.6
+[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.7...main
+[3.5.7]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.6...v3.5.7
