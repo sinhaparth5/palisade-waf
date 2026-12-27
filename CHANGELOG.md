@@ -14,6 +14,8 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-27
+
 - (#399) Rate limit by header, cookie or JWT subject, not only by IP
 - (#397) GraphQL guard per service: depth, alias, batch and introspection limits
 - (#400) Detect credential stuffing spread across many IPs by tracking failed logins per username
@@ -27,10 +29,5 @@ rather than growing this file forever.
 - (#407) MQTT: device identity from mTLS and per-device topic ACLs
 - (#408) MQTT: publish limits, payload schema, and admin pages
 
-## [3.6.1] - 2026-12-27
-
-- (#395) matched_rules is always empty for WAF blocks
-- (#396) WebDAV PUT still blocked by 920420 for ordinary file types (follow-up to #375)
-
-[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.6.1...main
-[3.6.1]: https://github.com/sinhaparth5/palisade-waf/compare/v3.6.0...v3.6.1
+[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.7.0...main
+[3.7.0]: https://github.com/sinhaparth5/palisade-waf/compare/v3.6.1...v3.7.0
