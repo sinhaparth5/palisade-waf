@@ -11,6 +11,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"embed"
@@ -24,6 +25,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -205,14 +207,39 @@ func runPruneLoop(ctx context.Context, db *storage.DB, every time.Duration, rete
 // runHealthcheck probes a running server's readiness endpoint and fails when
 // it is not ready. The Docker image is FROM scratch, with no curl or wget, so
 // its HEALTHCHECK needs the binary itself to make the request.
-// Invoked as: palisade healthcheck [--url http://127.0.0.1:8080/_cz/readyz]
+// Invoked as: palisade healthcheck [--url http://127.0.0.1:8080/_cz/readyz] [--insecure]
+//
+// --insecure skips certificate verification so a server whose only listener
+// is HTTPS with a self-signed or hostname-only certificate can still be probed
+// (issue #387). It is refused for any host but loopback, redirects included:
+// the check talks to its own container, never across a network.
 func runHealthcheck(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	url := fs.String("url", "http://127.0.0.1:8080/_cz/readyz", "readiness URL to probe")
+	insecure := fs.Bool("insecure", false, "skip TLS certificate verification (loopback URLs only)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	client := http.Client{Timeout: 5 * time.Second}
+	if *insecure {
+		u, err := neturl.Parse(*url)
+		if err != nil {
+			return err
+		}
+		if !isLoopbackHost(u.Hostname()) {
+			return fmt.Errorf("--insecure needs a loopback URL, not %q", u.Host)
+		}
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // G402: loopback-only, checked above and on every redirect
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if !isLoopbackHost(req.URL.Hostname()) {
+				return fmt.Errorf("--insecure: refusing redirect to %q", req.URL.Host)
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, *url, nil)
 	if err != nil {
 		return err
@@ -226,6 +253,16 @@ func runHealthcheck(ctx context.Context, args []string) error {
 		return fmt.Errorf("not ready: %s", resp.Status)
 	}
 	return nil
+}
+
+// isLoopbackHost reports whether host names this machine: localhost or a
+// loopback address.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // dbDiskSize sums the on-disk footprint of a SQLite database: the main file

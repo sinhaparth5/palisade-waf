@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"palisade/internal/security/waf"
 	"palisade/internal/storage"
+	"slices"
 	"strconv"
 	"time"
 
@@ -79,6 +81,8 @@ func (h *Handler) LogDetail(c *echo.Context) error {
 		}
 	}
 
+	matched := parseMatched(d)
+
 	// Unified threat score (issue #12), absent until the log-worker's
 	// threat-score hook has processed at least one event for this IP.
 	threat, hasThreat, err := h.db.GetIPThreatScore(d.RealIP)
@@ -115,6 +119,7 @@ func (h *Handler) LogDetail(c *echo.Context) error {
 		"bot_score":        d.BotScore,
 		"cache_status":     d.CacheStatus,
 		"headers":          headers,
+		"matched_rules":    matched,
 		"has_threat_score": hasThreat,
 		"threat_score":     threat.Total,
 		"threat_autoban":   threat.AutobanScore,
@@ -165,15 +170,44 @@ func (h *Handler) CreateLogException(c *echo.Context) error {
 	if !d.Blocked || d.RuleID == 0 {
 		return apiError(c, http.StatusBadRequest, "This request has no WAF rule to make an exception for.")
 	}
+	// An optional {"rule_id"} picks one of the rules that led to the block
+	// instead of the blocking rule itself (issue #390), so a CRS anomaly
+	// block can be fixed without turning off 949110 for the whole service.
+	ruleID := d.RuleID
+	var body struct {
+		RuleID int `json:"rule_id" form:"rule_id"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return apiError(c, http.StatusBadRequest, "invalid body")
+	}
+	if body.RuleID != 0 && body.RuleID != d.RuleID {
+		if !slices.ContainsFunc(parseMatched(d), func(m waf.Matched) bool { return m.ID == body.RuleID }) {
+			return apiError(c, http.StatusBadRequest, fmt.Sprintf("Rule %d did not match this request.", body.RuleID))
+		}
+		ruleID = body.RuleID
+	}
 	if _, ok := h.registry.Proxy(d.AppName); !ok {
 		return apiError(c, http.StatusBadRequest, "Service "+d.AppName+" no longer exists.")
 	}
 	reason := fmt.Sprintf("From log #%d: %s %s", d.ID, d.Method, d.Path)
-	if err := h.db.DisableWAFRuleForService(d.AppName, d.RuleID, reason); err != nil {
+	if err := h.db.DisableWAFRuleForService(d.AppName, ruleID, reason); err != nil {
 		return apiError(c, http.StatusInternalServerError, err.Error())
 	}
 	h.reloadWAF()
-	return c.JSON(http.StatusOK, map[string]string{"status": "ok", "service": d.AppName})
+	return c.JSON(http.StatusOK, map[string]any{"status": "ok", "service": d.AppName, "rule_id": ruleID})
+}
+
+// parseMatched decodes a log row's matched_rules; never nil, so the JSON is
+// a list. A row from before issue #390 has none.
+func parseMatched(d *storage.LogDetail) []waf.Matched {
+	out := []waf.Matched{}
+	if d.MatchedRules != "" {
+		if err := json.Unmarshal([]byte(d.MatchedRules), &out); err != nil {
+			log.Printf("ui: log %d: unmarshal matched_rules: %v", d.ID, err)
+			return []waf.Matched{}
+		}
+	}
+	return out
 }
 
 // ExportLogs streams the filtered request log as NDJSON (one JSON object per

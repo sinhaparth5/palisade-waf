@@ -154,6 +154,7 @@ type Registry struct {
 	mtls      map[int]*mtlsPolicy           // index into list -> client-cert policy (issue #191)
 	jwt       map[string]*jwtauth.Verifier  // service name -> bearer-token check (issue #279)
 	rateRules map[string][]RateRule         // service name -> per-path rate limits (issue #280)
+	stream    map[string][]StreamPath       // service name -> uninspected body paths (issue #389)
 	stopCheck chan struct{}                 // closed on Reload to stop the previous active health checks
 	honeypots []string                      // see Honeypot
 	trusted   []netip.Prefix                // see Trusted
@@ -549,6 +550,7 @@ func (r *Registry) Reload(db *storage.DB) error {
 		}
 	}
 
+	stream := buildStreamPaths(list)
 	r.mu.Lock()
 	oldLimiters, oldRateRules := r.limiters, r.rateRules
 	oldList, oldCached, oldVarnish := r.list, r.cached, r.varnish
@@ -564,6 +566,7 @@ func (r *Registry) Reload(db *storage.DB) error {
 	r.mtls = mtls
 	r.jwt = jwt
 	r.rateRules = rateRules
+	r.stream = stream
 	r.csp = cspNames
 	r.mu.Unlock()
 

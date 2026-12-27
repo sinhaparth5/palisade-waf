@@ -17,7 +17,7 @@ export const svc = (over: Partial<Service> = {}): Service => ({
   rate_limit: { rps: 0, burst: 0, path_rules: "" },
   bot: { mode: "inherit", ai: {}, login_paths: [], breach_action: "", breach_fields: [] },
   gate: { maintenance: false, message: "", start: "", end: "", bypass: "abc", waiting_room: false, max_active: 0, idle_mins: 0, wait_message: "", crawlers: "bypass" },
-  uploads: { large_js: false, multipart_mb: 0, malware_scan: "" },
+  uploads: { large_js: false, multipart_mb: 0, malware_scan: "", stream_paths: "" },
   schema: { mode: "off", schema: "" },
   openapi_mode: "off",
   mcp: { mode: "off", path: "", origins: [], methods: [], tools: [] },

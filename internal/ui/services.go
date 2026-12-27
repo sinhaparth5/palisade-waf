@@ -214,6 +214,7 @@ type svcUploads struct {
 	LargeJS     bool   `json:"large_js"`
 	MultipartMB int    `json:"multipart_mb"`
 	MalwareScan string `json:"malware_scan"`
+	StreamPaths string `json:"stream_paths"`
 }
 
 type svcSchema struct {
@@ -379,7 +380,7 @@ func serviceToJSON(v ServiceView, admin bool) serviceJSON {
 			BreachAction: s.BreachAction, BreachFields: nonNil(s.BreachFields),
 		},
 		Gate:        g,
-		Uploads:     svcUploads{s.AllowLargeJSUploads, s.MultipartLimitMB, s.MalwareScan},
+		Uploads:     svcUploads{s.AllowLargeJSUploads, s.MultipartLimitMB, s.MalwareScan, s.StreamPaths},
 		Schema:      svcSchema{cmp.Or(s.SchemaMode, "off"), s.RequestSchema},
 		OpenAPIMode: cmp.Or(v.OpenAPIMode, "off"),
 		MCP:         svcMCP{cmp.Or(v.MCP.Mode, "off"), v.MCP.Path, lines(v.MCP.Origins), lines(v.MCP.Methods), lines(v.MCP.Tools)},
@@ -775,8 +776,9 @@ func (h *Handler) SetServiceGateJSON(c *echo.Context) error {
 }
 
 // SetServiceUploads answers PUT /api/services/:id/uploads: streaming large
-// JavaScript bodies, the multipart limit (issue #319) and the malware scan
-// (issue #340). The first two feed the WAF engines.
+// JavaScript bodies, the multipart limit (issue #319), the malware scan
+// (issue #340) and the uninspected body paths (issue #389). The first two
+// feed the WAF engines.
 func (h *Handler) SetServiceUploads(c *echo.Context) error {
 	s, err := h.serviceFor(c)
 	if err != nil {
@@ -792,10 +794,15 @@ func (h *Handler) SetServiceUploads(c *echo.Context) error {
 	if !validMalwareScan(v.MalwareScan) {
 		return fieldError("malware_scan", "Pick off, log or block.")
 	}
+	stream := strings.TrimSpace(strings.ReplaceAll(v.StreamPaths, "\r\n", "\n"))
+	if _, err := services.ParseStreamPaths(stream); err != nil {
+		return fieldError("stream_paths", err.Error())
+	}
 	for _, err := range []error{
 		h.db.SetServiceLargeJSUploads(s.ID, v.LargeJS),
 		h.db.SetServiceMultipartLimit(s.ID, v.MultipartMB),
 		h.db.SetServiceMalwareScan(s.ID, v.MalwareScan),
+		h.db.SetServiceStreamPaths(s.ID, stream),
 	} {
 		if err != nil {
 			return err

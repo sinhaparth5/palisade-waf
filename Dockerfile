@@ -38,7 +38,8 @@ VOLUME ["/data"]
 # needs one chown: docker run --rm -v <volume>:/data alpine chown -R 65532:65532 /data
 USER 65532:65532
 EXPOSE 8080
-# Probes 127.0.0.1:8080; pass --url to the healthcheck subcommand if --listen changes.
+# Probes 127.0.0.1:8080; pass --url to the healthcheck subcommand if --listen changes
+# (add --insecure for an HTTPS-only loopback URL with a self-signed cert).
 HEALTHCHECK --interval=30s --timeout=6s --start-period=30s CMD ["/palisade", "healthcheck"]
 ENTRYPOINT ["/palisade"]
 # No cron in a container, so prune old request logs in-process.

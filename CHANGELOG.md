@@ -14,6 +14,10 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+- (#387) healthcheck fails when the WAF listens on 80/443 with a self-signed default cert (no way to skip TLS verification)
+- (#389) Per-service path option to stream large uploads without body inspection (Immich)
+- (#390) Show which CRS rules contributed to a 949110 block
+
 ## [3.5.7] - 2026-12-21
 
 - Dependency updates

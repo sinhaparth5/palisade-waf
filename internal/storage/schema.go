@@ -31,7 +31,8 @@ func (db *DB) schemaStatements() []string {
 			ja4          TEXT NOT NULL DEFAULT '',
 			visitor_id   TEXT NOT NULL DEFAULT '',
 			bot_score    INTEGER NOT NULL DEFAULT 0,
-			cache_status TEXT NOT NULL DEFAULT ''
+			cache_status TEXT NOT NULL DEFAULT '',
+			matched_rules TEXT NOT NULL DEFAULT ''
 		)`,
 		"CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts)",
 		"CREATE INDEX IF NOT EXISTS idx_requests_ip ON requests(real_ip)",
@@ -104,7 +105,8 @@ func (db *DB) schemaStatements() []string {
 			cache_rules      TEXT NOT NULL DEFAULT '',
 			multipart_limit_mb INTEGER NOT NULL DEFAULT 0,
 			malware_scan     TEXT NOT NULL DEFAULT '',
-			docker_managed   INTEGER NOT NULL DEFAULT 0
+			docker_managed   INTEGER NOT NULL DEFAULT 0,
+			stream_paths     TEXT NOT NULL DEFAULT ''
 		)`,
 
 		`CREATE TABLE IF NOT EXISTS certificates (

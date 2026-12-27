@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
@@ -582,6 +583,7 @@ func (h *Handler) Handle(c *echo.Context) error {
 		if app.Prefix != "" && services.PrefixMatch(r.URL.Path, app.Prefix) {
 			checkOpts.Path = services.StripPrefix(r.URL.Path, app.Prefix)
 		}
+		checkOpts.StreamBody = h.registry.StreamBody(app.Name, r.Method, cmp.Or(checkOpts.Path, r.URL.Path))
 	}
 	checkOpts.SetReadDeadline = http.NewResponseController(c.Response()).SetReadDeadline
 	result := &waf.Result{}
@@ -856,35 +858,45 @@ type reqMeta struct {
 
 func (h *Handler) logRequest(r *http.Request, appName, clientIP, country string, status int, wafResult *waf.Result, dur time.Duration, m reqMeta) {
 	h.writeLog(storage.RequestLog{
-		Timestamp:   time.Now().UTC(),
-		AppName:     appName,
-		RealIP:      clientIP,
-		ProxyIP:     proxyIP(r),
-		Country:     country,
-		Method:      r.Method,
-		Host:        r.Host,
-		Path:        r.URL.Path,
-		Query:       m.Query,
-		Status:      status,
-		Blocked:     wafResult.Blocked,
-		RuleID:      wafResult.RuleID,
-		Action:      wafResult.Action,
-		UserAgent:   r.UserAgent(),
-		Duration:    dur.Milliseconds(),
-		HeadersJSON: captureHeaders(r),
-		RequestID:   m.RequestID,
-		Proto:       m.Proto,
-		TLSVersion:  m.TLSVersion,
-		TLSCipher:   m.TLSCipher,
-		TLSSNI:      m.TLSSNI,
-		ASN:         m.ASN,
-		Org:         m.Org,
-		JA4:         m.JA4,
-		VisitorID:   m.VisitorID,
-		BotScore:    m.BotScore,
-		CacheStatus: m.CacheStatus,
-		Exempt:      m.Exempt,
+		Timestamp:    time.Now().UTC(),
+		AppName:      appName,
+		RealIP:       clientIP,
+		ProxyIP:      proxyIP(r),
+		Country:      country,
+		Method:       r.Method,
+		Host:         r.Host,
+		Path:         r.URL.Path,
+		Query:        m.Query,
+		Status:       status,
+		Blocked:      wafResult.Blocked,
+		RuleID:       wafResult.RuleID,
+		Action:       wafResult.Action,
+		UserAgent:    r.UserAgent(),
+		Duration:     dur.Milliseconds(),
+		HeadersJSON:  captureHeaders(r),
+		RequestID:    m.RequestID,
+		Proto:        m.Proto,
+		TLSVersion:   m.TLSVersion,
+		TLSCipher:    m.TLSCipher,
+		TLSSNI:       m.TLSSNI,
+		ASN:          m.ASN,
+		Org:          m.Org,
+		JA4:          m.JA4,
+		VisitorID:    m.VisitorID,
+		BotScore:     m.BotScore,
+		CacheStatus:  m.CacheStatus,
+		MatchedRules: matchedJSON(wafResult.Matched),
+		Exempt:       m.Exempt,
 	})
+}
+
+// matchedJSON encodes the rules behind a WAF block for the request log.
+func matchedJSON(m []waf.Matched) string {
+	if len(m) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(m) // ints and strings: cannot fail
+	return string(b)
 }
 
 func (h *Handler) logBlocked(r *http.Request, appName, clientIP, country string, status, ruleID int, reason string, dur time.Duration, m reqMeta) {

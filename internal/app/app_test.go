@@ -391,6 +391,35 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
+// TestHealthcheckInsecure: a self-signed HTTPS listener fails verification
+// unless --insecure, which only loopback URLs and redirects may use (#387).
+func TestHealthcheckInsecure(t *testing.T) {
+	far := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer far.Close()
+	farURL := strings.Replace(far.URL, "127.0.0.1", "127.0.0.1.nip.invalid", 1)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/away" {
+			http.Redirect(w, r, farURL, http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+	if _, err := run([]string{"healthcheck", "--url", srv.URL}, ""); err == nil {
+		t.Error("self-signed cert accepted without --insecure")
+	}
+	if _, err := run([]string{"healthcheck", "--insecure", "--url", srv.URL}, ""); err != nil {
+		t.Errorf("--insecure on loopback: %v", err)
+	}
+	local := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+	if _, err := run([]string{"healthcheck", "--insecure", "--url", local}, ""); err != nil {
+		t.Errorf("--insecure on localhost: %v", err)
+	}
+	for _, u := range []string{"https://example.com/_cz/readyz", "https://10.0.0.1/", srv.URL + "/away"} {
+		if _, err := run([]string{"healthcheck", "--insecure", "--url", u}, ""); err == nil || !strings.Contains(err.Error(), "insecure") {
+			t.Errorf("%s: err = %v, want a loopback refusal", u, err)
+		}
+	}
+}
+
 func TestPrune(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "waf.db")
 	for _, args := range [][]string{

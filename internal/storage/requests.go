@@ -11,8 +11,8 @@ const insertRequestSQL = `
 			(ts, app_name, real_ip, proxy_ip, country, method, host, path, query,
 			 status, blocked, rule_id, action, user_agent, duration_ms, headers_json,
 			 request_id, proto, tls_version, tls_cipher, tls_sni, asn_num, org,
-			 ja4, visitor_id, bot_score, cache_status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			 ja4, visitor_id, bot_score, cache_status, matched_rules)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 func insertRequestArgs(r RequestLog) []any {
 	return []any{
@@ -43,6 +43,7 @@ func insertRequestArgs(r RequestLog) []any {
 		r.VisitorID,
 		r.BotScore,
 		r.CacheStatus,
+		r.MatchedRules,
 	}
 }
 
@@ -121,6 +122,8 @@ type LogDetail struct {
 	VisitorID   string
 	BotScore    int
 	CacheStatus string
+	// MatchedRules is the JSON list of rules that led to the block (#390).
+	MatchedRules string
 }
 
 // GetRequestByID fetches a single request log entry including all enrichment
@@ -132,13 +135,14 @@ func (db *DB) GetRequestByID(id int) (*LogDetail, error) {
 		SELECT id, ts, app_name, real_ip, proxy_ip, country, method, host, path, query,
 		       status, blocked, rule_id, action, user_agent, duration_ms, headers_json,
 		       request_id, proto, tls_version, tls_cipher, tls_sni, asn_num, org,
-		       ja4, visitor_id, bot_score, cache_status
+		       ja4, visitor_id, bot_score, cache_status, matched_rules
 		FROM requests WHERE id = ?`, id).Scan(
 		&d.ID, &d.Timestamp, &d.AppName, &d.RealIP, &d.ProxyIP, &d.Country,
 		&d.Method, &d.Host, &d.Path, &d.Query,
 		&d.Status, &blocked, &d.RuleID, &d.Action, &d.UserAgent, &d.Duration,
 		&d.HeadersJSON, &d.RequestID, &d.Proto, &d.TLSVersion, &d.TLSCipher,
 		&d.TLSSNI, &d.ASN, &d.Org, &d.JA4, &d.VisitorID, &d.BotScore, &d.CacheStatus,
+		&d.MatchedRules,
 	)
 	if err != nil {
 		return nil, err

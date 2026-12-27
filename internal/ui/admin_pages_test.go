@@ -215,6 +215,8 @@ func TestLogDetailFeedbackAndException(t *testing.T) {
 	env := newAdminEnv(t)
 	env.seedService("shop", "shop.example.com")
 	blocked := env.seedLog(storage.RequestLog{AppName: "shop", RealIP: "1.2.3.4", Method: "GET", Path: "/q", Status: 403, Blocked: true, RuleID: 942100, Action: "deny", HeadersJSON: `{"User-Agent":"x"}`})
+	anomaly := env.seedLog(storage.RequestLog{AppName: "shop", RealIP: "1.2.3.4", Method: "GET", Path: "/a", Status: 403, Blocked: true, RuleID: 949110, Action: "deny",
+		MatchedRules: `[{"id":930120,"var":"ARGS:oauth.profileSigningAlgorithm","msg":"OS File Access Attempt"}]`})
 	clean := env.seedLog(storage.RequestLog{AppName: "shop", RealIP: "1.2.3.5", Method: "GET", Path: "/", Status: 200})
 	orphan := env.seedLog(storage.RequestLog{AppName: "gone", RealIP: "1.2.3.6", Status: 403, Blocked: true, RuleID: 1})
 	badHeaders := env.seedLog(storage.RequestLog{AppName: "shop", RealIP: "1.2.3.7", HeadersJSON: "{not json"})
@@ -261,11 +263,36 @@ func TestLogDetailFeedbackAndException(t *testing.T) {
 			t.Errorf("POST %s = %d want %d: %s", tc.path, rec.Code, tc.want, rec.Body)
 		}
 	}
+	// Issue #390: the detail lists the rules behind an anomaly block, and the
+	// exception can name one of them, but no rule that didn't match.
+	var ad struct {
+		Matched []map[string]any `json:"matched_rules"`
+	}
+	if err := json.Unmarshal(env.do("GET", "/admin/logs/"+id(anomaly), nil).Body.Bytes(), &ad); err != nil || len(ad.Matched) != 1 || ad.Matched[0]["var"] != "ARGS:oauth.profileSigningAlgorithm" {
+		t.Errorf("matched_rules = %+v, %v", ad.Matched, err)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil || d["matched_rules"] == nil {
+		t.Errorf("row without matched rules: matched_rules = %v, want []", d["matched_rules"])
+	}
+	var out map[string]any
+	if rec := env.doJSON(env.session, "POST", "/admin/logs/exception/"+id(anomaly), map[string]int{"rule_id": 942100}, &out); rec.Code != http.StatusBadRequest {
+		t.Errorf("exception for an unmatched rule = %d", rec.Code)
+	}
+	if rec := env.doJSON(env.session, "POST", "/admin/logs/exception/"+id(anomaly), map[string]int{"rule_id": 930120}, &out); rec.Code != http.StatusOK || out["rule_id"] != float64(930120) {
+		t.Errorf("exception for a contributing rule = %d %v", rec.Code, out)
+	}
 	excs, _ := env.db.ListWAFServiceExceptions()
-	if len(excs) != 1 || excs[0].RuleID != 942100 || excs[0].ServiceName != "shop" {
+	ids := map[int]bool{}
+	for _, e := range excs {
+		if e.ServiceName != "shop" {
+			t.Errorf("exception on %q", e.ServiceName)
+		}
+		ids[e.RuleID] = true
+	}
+	if len(excs) != 2 || !ids[942100] || !ids[930120] {
 		t.Errorf("exceptions = %+v", excs)
 	}
-	if env.count("waf") != 1 {
+	if env.count("waf") != 2 {
 		t.Errorf("waf reloads = %d", env.count("waf"))
 	}
 }

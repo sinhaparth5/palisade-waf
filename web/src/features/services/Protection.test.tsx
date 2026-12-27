@@ -70,8 +70,21 @@ describe("services: bot, availability and uploads", () => {
     await user.clear(d.getByLabelText("Multipart upload limit (MiB)"));
     await user.type(d.getByLabelText("Multipart upload limit (MiB)"), "64");
     await user.selectOptions(d.getByLabelText("Malware scan"), "log");
+    await user.type(d.getByLabelText("Stream without body inspection"), "POST /api/assets");
     await user.click(d.getByRole("button", { name: /Save/ }));
-    await vi.waitFor(() => expect(api.calls("PUT /api/services/1/uploads")[0]?.json).toEqual({ large_js: true, multipart_mb: 64, malware_scan: "log" }));
+    await vi.waitFor(() =>
+      expect(api.calls("PUT /api/services/1/uploads")[0]?.json).toEqual({ large_js: true, multipart_mb: 64, malware_scan: "log", stream_paths: "POST /api/assets" }),
+    );
+  });
+
+  it("shows a stream path field error", async () => {
+    mockApi({ ...base([svc()]), "PUT /api/services/1/uploads": reply(400, { error: "invalid", message: "invalid", fields: { stream_paths: "line 1: want \"METHOD /path\"" } }) });
+    const { user } = await renderRoute("/services");
+    const d = await openEdit(user);
+    await user.click(d.getByRole("tab", { name: "Uploads" }));
+    await user.type(d.getByLabelText("Stream without body inspection"), "POST");
+    await user.click(d.getByRole("button", { name: /Save/ }));
+    expect(await d.findByText(/want "METHOD \/path"/)).toBeInTheDocument();
   });
 
   it("shows viewers the tabs read-only, without a bypass link", async () => {

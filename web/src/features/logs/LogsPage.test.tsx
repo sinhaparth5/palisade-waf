@@ -31,7 +31,7 @@ const detail: LogDetail = {
   user_agent: "sqlmap/1.7", duration_ms: 12, proto: "HTTP/2.0", tls_version: "TLS 1.3", tls_cipher: "TLS_AES_128_GCM_SHA256", tls_sni: "shop.example",
   asn: 64500, org: "Example Net", ja4: "", visitor_id: "", bot_score: 0, cache_status: "", headers: { "User-Agent": "sqlmap/1.7", Accept: "*/*" },
   has_threat_score: true, threat_score: 42, threat_autoban: 30, threat_bot: 12, threat_asn: 15, threat_geo: 0, threat_ja4: 0,
-  proxy_type: "VPN",
+  proxy_type: "VPN", matched_rules: [],
 };
 
 const base = {
@@ -152,6 +152,39 @@ describe("logs page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("lists the rules behind an anomaly block and disables one of them, not 949110 (#390)", async () => {
+    const anomaly: LogDetail = {
+      ...detail, rule_id: 949110,
+      matched_rules: [
+        { id: 930120, var: "ARGS:oauth.profileSigningAlgorithm", msg: "OS File Access Attempt" },
+        { id: 930120, var: "ARGS:oauth.profileScope" },
+      ],
+    };
+    const api = mockApi({
+      ...base,
+      [liveList]: { total: 1, logs: [row(7, { Blocked: true, RuleID: 949110 })] },
+      "GET /logs/7": anomaly,
+      "POST /logs/exception/7": { service: "shop", rule_id: 930120 },
+    });
+    const { user } = await renderRoute("/logs");
+    await user.click(await screen.findByRole("button", { name: /\/p7/ }));
+    const sheet = await screen.findByRole("dialog");
+    const list = await within(sheet).findByRole("list", { name: "Rules that led to the block" });
+    expect(within(list).getByText("ARGS:oauth.profileSigningAlgorithm")).toBeInTheDocument();
+    expect(within(list).getByText("OS File Access Attempt")).toBeInTheDocument();
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(within(sheet).getByRole("button", { name: "Create exception" }));
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/anomaly score total/));
+    expect(api.calls("POST /logs/exception/7")).toHaveLength(0);
+
+    confirm.mockReturnValue(true);
+    expect(within(sheet).getAllByRole("button", { name: /^Disable #/ })).toHaveLength(1);
+    await user.click(within(sheet).getByRole("button", { name: "Disable #930120" }));
+    expect(await within(sheet).findByText("Rule 930120 disabled for shop.")).toBeInTheDocument();
+    expect(api.calls("POST /logs/exception/7")[0]!.json).toEqual({ rule_id: 930120 });
+  });
+
   it("is read-only for a viewer: no export, no rule actions", async () => {
     asRole("viewer");
     mockApi({ ...base, [liveList]: { total: 1, logs: [row(7, { Blocked: true, RuleID: 942100 })] }, "GET /logs/7": detail });
@@ -210,7 +243,7 @@ describe("logs page", () => {
       [liveList]: { total: 1, logs: [row(7, { Blocked: true, RuleID: 942100, Status: 502 })] },
       "GET /logs/7": sparse,
       "POST /logs/feedback/7": () => (api.calls("POST /logs/feedback/7").length === 1 ? reply(500, {}) : { status: "ok" }),
-      "POST /logs/exception/7": { service: "shop" },
+      "POST /logs/exception/7": { service: "shop", rule_id: 942100 },
     });
     const { user } = await renderRoute("/logs");
     const r = (await screen.findAllByRole("button", { name: /\/p7/ }))[0]!;
@@ -238,7 +271,7 @@ describe("logs page", () => {
     expect(api.calls("POST /logs/exception/7")).toHaveLength(0);
     confirm.mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "Create exception" }));
-    expect(await screen.findByText("Rule disabled for shop.")).toBeInTheDocument();
+    expect(await screen.findByText("Rule 942100 disabled for shop.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Close request details" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

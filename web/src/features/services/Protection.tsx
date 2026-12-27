@@ -192,8 +192,13 @@ export function UploadsTab({ s }: { s: Service }) {
       }
       pending={save.isPending}
       error={e}
-      fields={["multipart_mb", "malware_scan"]}
-      onSubmit={(f) => save.mutate({ large_js: f.has("large_js"), multipart_mb: num(f, "multipart_mb"), malware_scan: str(f, "malware_scan") as Uploads["malware_scan"] }, { onSuccess: saved })}
+      fields={["multipart_mb", "malware_scan", "stream_paths"]}
+      onSubmit={(f) =>
+        save.mutate(
+          { large_js: f.has("large_js"), multipart_mb: num(f, "multipart_mb"), malware_scan: str(f, "malware_scan") as Uploads["malware_scan"], stream_paths: str(f, "stream_paths") },
+          { onSuccess: saved },
+        )
+      }
     >
       <Toggle name="large_js" label="Allow large JavaScript uploads" on={u.large_js} />
       <p className="border border-amber-300 bg-amber-50 p-3 text-[12px] leading-normal text-amber-800">
@@ -222,6 +227,18 @@ export function UploadsTab({ s }: { s: Service }) {
           <option value="log">Log only</option>
           <option value="block">Block: refuse the upload with a 403</option>
         </select>
+      </FormRow>
+      <FormRow
+        label="Stream without body inspection"
+        error={fieldError(e, "stream_paths")}
+        help={
+          <>
+            One <code className={code}>METHOD /path</code> per line (<code className={code}>*</code> for any method); the path is a prefix. Matching request bodies go straight to the backend, of any size and without using memory: no
+            body rules, size limit, schema or malware scan. The URL, headers, IP and geo rules, rate limits and bot protection still apply. Only list trusted upload endpoints.
+          </>
+        }
+      >
+        <textarea name="stream_paths" rows={3} spellCheck={false} defaultValue={u.stream_paths} placeholder={"POST /api/assets\nPUT /api/assets/metadata"} className={cn(field, "font-mono")} />
       </FormRow>
     </TabForm>
   );

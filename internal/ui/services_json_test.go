@@ -191,6 +191,8 @@ func TestServicesJSONBotGateUploads(t *testing.T) {
 		{"/gate", map[string]any{"waiting_room": true, "max_active": 5, "idle_mins": 2000}, "idle_mins"},
 		{"/uploads", svcUploads{MultipartMB: 300}, "multipart_mb"},
 		{"/uploads", svcUploads{MalwareScan: "quarantine"}, "malware_scan"},
+		{"/uploads", svcUploads{StreamPaths: "POST"}, "stream_paths"},
+		{"/uploads", svcUploads{StreamPaths: "PUT /"}, "stream_paths"},
 	} {
 		var got jsonError
 		if rec := env.doJSON(env.session, http.MethodPut, svc+tc.path, tc.body, &got); rec.Code != http.StatusBadRequest || got.Fields[tc.field] == "" {
@@ -207,7 +209,7 @@ func TestServicesJSONBotGateUploads(t *testing.T) {
 		{"/bot", okBot},
 		{"/gate", okGate},
 		{"/gate", map[string]any{"maintenance": true, "message": "Back soon", "start": "2026-12-01T10:00"}},
-		{"/uploads", svcUploads{LargeJS: true, MultipartMB: 64, MalwareScan: "log"}},
+		{"/uploads", svcUploads{LargeJS: true, MultipartMB: 64, MalwareScan: "log", StreamPaths: "POST /api/assets\r\nput /api/assets/metadata\n"}},
 	} {
 		if rec := env.doJSON(env.session, http.MethodPut, svc+tc.path, tc.body, nil); rec.Code != http.StatusNoContent {
 			t.Fatalf("%s: %d %s", tc.path, rec.Code, rec.Body)
@@ -220,7 +222,7 @@ func TestServicesJSONBotGateUploads(t *testing.T) {
 	if g := s.Gate; !g.Maintenance || g.Message != "Back soon" || g.Start != "2026-12-01T10:00" || g.Bypass == "" || g.WaitingRoom {
 		t.Errorf("gate = %+v", g)
 	}
-	if s.Uploads != (svcUploads{true, 64, "log"}) {
+	if s.Uploads != (svcUploads{true, 64, "log", "POST /api/assets\nput /api/assets/metadata"}) {
 		t.Errorf("uploads = %+v", s.Uploads)
 	}
 	token := s.Gate.Bypass

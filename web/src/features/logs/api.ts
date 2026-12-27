@@ -112,13 +112,18 @@ export type LogDetail = {
   threat_geo: number;
   threat_ja4: number;
   proxy_type: string; // "" unless --proxy-db lists the address
+  // The rules whose scores led to a CRS anomaly block (949110), issue #390.
+  matched_rules: MatchedRule[];
 };
+
+export type MatchedRule = { id: number; var: string; msg?: string };
 
 export const useLogDetail = (id: number | null) =>
   useQuery({ queryKey: ["log", id], queryFn: () => api<LogDetail>(`/logs/${id}`), enabled: id !== null, staleTime: Infinity });
 
 // Rule feedback (issue #76) and a per-service exception (issue #7). The
-// server takes the rule and service from the stored row, never from here.
+// server takes the service from the stored row, and the rule too unless one
+// of the row's matched rules is named (issue #390).
 export const useRuleFeedback = (id: number) =>
   useMutation({
     mutationFn: (falsePositive: boolean) => {
@@ -129,4 +134,10 @@ export const useRuleFeedback = (id: number) =>
   });
 
 export const useLogException = (id: number) =>
-  useMutation({ mutationFn: () => api<{ service: string }>(`/logs/exception/${id}`, { method: "POST" }) });
+  useMutation({
+    mutationFn: (ruleId?: number) =>
+      api<{ service: string; rule_id: number }>(`/logs/exception/${id}`, {
+        method: "POST",
+        body: ruleId ? JSON.stringify({ rule_id: ruleId }) : undefined,
+      }),
+  });

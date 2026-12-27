@@ -79,21 +79,28 @@ func TestCheckBodyReadErrorIsClientFault(t *testing.T) {
 // TestCheckBodyOverLimit sends multipart bodies through a counting reader:
 // one past the limit is refused with 413 while Check reads at most limit+1
 // bytes into memory instead of buffering the whole upload. A service's
-// MultipartLimit (issue #319) moves the limit both ways.
+// MultipartLimit (issue #319) moves the limit both ways. A Content-Length
+// already over the limit is refused before a byte is read (issue #389).
 func TestCheckBodyOverLimit(t *testing.T) {
 	e := newTestEngine(t)
 	for _, tc := range []struct {
 		name        string
 		size, limit int
 		want413     bool
+		declared    bool
 	}{
-		{"default, over", requestBodyLimit + 10, 0, true},
-		{"raised, under", requestBodyLimit + 10, 20 << 20, false},
-		{"raised, over", 20<<20 + 10, 20 << 20, true},
-		{"lowered, over", 1<<20 + 10, 1 << 20, true},
+		{"default, over", requestBodyLimit + 10, 0, true, false},
+		{"raised, under", requestBodyLimit + 10, 20 << 20, false, false},
+		{"raised, over", 20<<20 + 10, 20 << 20, true, false},
+		{"lowered, over", 1<<20 + 10, 1 << 20, true, false},
+		{"declared, over", 1<<20 + 10, 1 << 20, true, true},
+		{"declared, under", 1 << 20, 1 << 20, false, true},
 	} {
 		cr := &countingReader{r: bytes.NewReader(bytes.Repeat([]byte("a"), tc.size))}
 		r := httptest.NewRequest("POST", "http://app.example.com/upload", cr)
+		if tc.declared {
+			r.ContentLength = int64(tc.size)
+		}
 		r.Header.Set("Content-Type", "multipart/form-data; boundary=xyz")
 		r.Header.Set("User-Agent", "Mozilla/5.0")
 		r.Header.Set("Accept", "*/*")
@@ -109,6 +116,9 @@ func TestCheckBodyOverLimit(t *testing.T) {
 		limit := cmp.Or(tc.limit, requestBodyLimit)
 		if cr.n > int64(limit)+1 {
 			t.Errorf("%s: read %d bytes off the wire, want at most limit+1 (%d)", tc.name, cr.n, limit+1)
+		}
+		if tc.declared && tc.want413 && cr.n != 0 {
+			t.Errorf("%s: read %d bytes of a body declared over the limit", tc.name, cr.n)
 		}
 		if tc.want413 {
 			if e.cache.order.Len() != cached {
@@ -634,5 +644,73 @@ func TestArgsLimit(t *testing.T) {
 	}
 	if res := check(exempt, "POST", "/api", "application/json", jsonBody(1200, "ok")); res.Blocked {
 		t.Errorf("exempted engine: %+v, want allowed", res)
+	}
+}
+
+// TestCheckMatchedRules: a CRS anomaly block (949110) carries the rules whose
+// scores added up to it, with the variable they matched but never its value
+// (issue #390), and a cached verdict carries them too.
+func TestCheckMatchedRules(t *testing.T) {
+	e := newTestEngine(t)
+	const secret = "hunter2' OR '1'='1"
+	for _, pass := range []string{"fresh", "cached"} {
+		body := "user=bob&password=" + url.QueryEscape(secret)
+		r := httptest.NewRequest("POST", "http://app.example.com/login", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("User-Agent", "Mozilla/5.0")
+		r.Header.Set("Accept", "*/*")
+		res, err := e.Check(r, "203.0.113.9")
+		if err != nil {
+			t.Fatalf("%s: check: %v", pass, err)
+		}
+		if !res.Blocked || res.RuleID != 949110 {
+			t.Fatalf("%s: result = %+v, want a 949110 block", pass, res)
+		}
+		var sqli bool
+		for _, m := range res.Matched {
+			if m.ID == 949110 || m.Msg == "" {
+				t.Errorf("%s: unexpected entry %+v", pass, m)
+			}
+			if strings.Contains(m.Var+m.Msg, "hunter2") {
+				t.Errorf("%s: matched value leaked into %+v", pass, m)
+			}
+			if m.ID >= 942000 && m.ID < 943000 && m.Var == "ARGS:password" {
+				sqli = true
+			}
+		}
+		if !sqli {
+			t.Errorf("%s: no SQLi rule on ARGS:password in %+v", pass, res.Matched)
+		}
+	}
+}
+
+// TestCheckStreamBody: a stream path (issue #389) leaves the body on the
+// socket whatever its type or size, while header rules still block.
+func TestCheckStreamBody(t *testing.T) {
+	e := newTestEngine(t)
+	big := bytes.Repeat([]byte(`{"k":"`+strings.Repeat("a", 1000)+`"},`), 1000) // ~1 MiB JSON-ish
+	cr := &countingReader{r: bytes.NewReader(big)}
+	r := httptest.NewRequest("PUT", "http://app.example.com/api/assets/metadata", cr)
+	r.ContentLength = int64(len(big))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("User-Agent", "Mozilla/5.0")
+	r.Header.Set("Accept", "*/*")
+	res, err := e.CheckWithOptions(r, "203.0.113.9", CheckOptions{StreamBody: true})
+	if err != nil || res.Blocked {
+		t.Fatalf("streamed body: %+v %v", res, err)
+	}
+	if cr.n != 0 {
+		t.Errorf("read %d bytes of a streamed body", cr.n)
+	}
+	if _, ok := r.Body.(*Buffered); ok {
+		t.Error("streamed body was buffered")
+	}
+
+	r = httptest.NewRequest("PUT", "http://app.example.com/api/assets/metadata?x=1'%20OR%20'1'='1", bytes.NewReader(big))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("User-Agent", "Mozilla/5.0")
+	r.Header.Set("Accept", "*/*")
+	if res, err := e.CheckWithOptions(r, "203.0.113.9", CheckOptions{StreamBody: true}); err != nil || !res.Blocked {
+		t.Errorf("SQLi in the query of a stream path: %+v %v", res, err)
 	}
 }

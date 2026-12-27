@@ -16,6 +16,7 @@ import (
 	"palisade/internal/config"
 
 	"github.com/corazawaf/coraza/v3"
+	"github.com/corazawaf/coraza/v3/types"
 	"github.com/kaptinlin/jsonschema"
 )
 
@@ -57,6 +58,60 @@ type Result struct {
 	Status  int
 	RuleID  int
 	Action  string
+	// Matched lists the rules that matched before the one that blocked:
+	// for CRS's 949110 (anomaly score exceeded) these are the rules whose
+	// scores added up to it (issue #390). Nil when nothing else matched.
+	Matched []Matched
+}
+
+// Matched is one rule that matched on the way to a block: its id, the
+// variable it matched (ARGS:name, REQUEST_HEADERS:Content-Type) and its msg.
+// Never the matched value: it can be a password or any other request secret.
+type Matched struct {
+	ID  int    `json:"id"`
+	Var string `json:"var"`
+	Msg string `json:"msg,omitempty"`
+}
+
+// maxMatched caps Result.Matched, so a request built to match every rule
+// can't make its log row arbitrarily large.
+const maxMatched = 16
+
+// matched collects the rules with a msg that matched in tx, other than the
+// one that blocked (blockID). Rules without a msg are CRS setup, flow and
+// paranoia-level gates, which say nothing about why a request was refused.
+func matched(tx types.Transaction, blockID int) []Matched {
+	var out []Matched
+	for _, mr := range tx.MatchedRules() {
+		id := mr.Rule().ID()
+		if id == blockID || mr.Message() == "" {
+			continue
+		}
+		v := ""
+		if md := mr.MatchedDatas(); len(md) > 0 {
+			v = md[0].Variable().Name()
+			if k := md[0].Key(); k != "" {
+				v += ":" + k
+			}
+		}
+		out = append(out, Matched{ID: id, Var: truncate(v, 128), Msg: truncate(mr.Message(), 160)})
+		if len(out) == maxMatched {
+			break
+		}
+	}
+	return out
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + "…"
+}
+
+// blocked is the Result for an interruption of tx.
+func blocked(tx types.Transaction, it *types.Interruption) *Result {
+	return &Result{Blocked: true, Status: it.Status, RuleID: it.RuleID, Action: it.Action, Matched: matched(tx, it.RuleID)}
 }
 
 // CheckOptions contains request-scoped inspection policy selected after the
@@ -82,6 +137,11 @@ type CheckOptions struct {
 	// MultipartLimit is the service's multipart body limit in bytes (issue
 	// #319). Zero means requestBodyLimit; it is capped at MaxMultipartLimit.
 	MultipartLimit int64
+
+	// StreamBody streams the body to the backend unread, whatever its type
+	// or size (issue #389): an admin's opt-in for upload paths, set from the
+	// service's uninspected paths. Header-phase rules still run.
+	StreamBody bool
 }
 
 // Buffered is r.Body after Check held the whole body in memory, so a stage
@@ -463,7 +523,7 @@ func (e *Engine) CheckWithOptions(r *http.Request, clientIP string, opts CheckOp
 	mode := inspectSkip
 	if hadBody {
 		mode = inspectionFor(r.Header.Get("Content-Type"))
-		if opts.AllowLargeJavaScriptUploads && isJavaScriptMediaType(r.Header.Get("Content-Type")) {
+		if opts.StreamBody || opts.AllowLargeJavaScriptUploads && isJavaScriptMediaType(r.Header.Get("Content-Type")) {
 			mode = inspectSkip
 		}
 	}
@@ -478,6 +538,11 @@ func (e *Engine) CheckWithOptions(r *http.Request, clientIP string, opts CheckOp
 			if opts.MultipartLimit > 0 {
 				limit = min(opts.MultipartLimit, MaxMultipartLimit)
 			}
+		}
+		if r.ContentLength > limit {
+			// Declared over the limit (#389): refuse before reading a byte,
+			// rather than buffer the limit's worth first only to refuse.
+			return &Result{Blocked: true, Status: http.StatusRequestEntityTooLarge, Action: "deny"}, nil
 		}
 		orig := r.Body
 		if opts.SetReadDeadline != nil {
@@ -622,14 +687,14 @@ func (e *Engine) evaluate(r *http.Request, clientIP string, body []byte, inspect
 	tx.AddRequestHeader("Host", r.Host)
 
 	if it := tx.ProcessRequestHeaders(); it != nil {
-		return &Result{Blocked: true, Status: it.Status, RuleID: it.RuleID, Action: it.Action}, nil
+		return blocked(tx, it), nil
 	}
 
 	if inspectBody {
 		if it, _, err := tx.WriteRequestBody(body); err != nil {
 			return nil, fmt.Errorf("waf body write: %w", err)
 		} else if it != nil {
-			return &Result{Blocked: true, Status: it.Status, RuleID: it.RuleID, Action: it.Action}, nil
+			return blocked(tx, it), nil
 		}
 	}
 
@@ -638,7 +703,7 @@ func (e *Engine) evaluate(r *http.Request, clientIP string, body []byte, inspect
 		return nil, fmt.Errorf("waf body process: %w", err)
 	}
 	if it != nil {
-		return &Result{Blocked: true, Status: it.Status, RuleID: it.RuleID, Action: it.Action}, nil
+		return blocked(tx, it), nil
 	}
 
 	return &Result{}, nil

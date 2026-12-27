@@ -3,6 +3,7 @@ package waf
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -13,7 +14,7 @@ func TestVerdictCacheGetSetAndExpiry(t *testing.T) {
 	c.put("key1", want)
 
 	got, ok := c.get("key1")
-	if !ok || got != want {
+	if !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("get after put = %+v, %v; want %+v, true", got, ok, want)
 	}
 

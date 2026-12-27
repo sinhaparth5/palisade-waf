@@ -4,7 +4,7 @@ import { Flag } from "@/components/Flag";
 import { can } from "@/lib/boot";
 import { proxyLabel, proxyScored, proxyTitle } from "@/lib/proxy";
 import { cn } from "@/lib/utils";
-import { useLogDetail, useLogException, useRuleFeedback, type LogDetail } from "./api";
+import { useLogDetail, useLogException, useRuleFeedback, type LogDetail, type MatchedRule } from "./api";
 
 // Request inspector: one request log in full. LogsPage docks it beside the
 // table on wide screens and opens it as a sheet below that.
@@ -82,7 +82,19 @@ function Detail({ d }: { d: LogDetail }) {
               {d.action || "blocked"}
             </p>
           </div>
-          {d.rule_id > 0 && can("admin") && <RuleActions id={d.id} />}
+          {d.matched_rules?.length > 0 && (
+            <ul aria-label="Rules that led to the block" className="mt-2 border border-edge bg-card text-[12px]">
+              {d.matched_rules.map((m) => (
+                <li key={`${m.id} ${m.var}`} className="flex flex-col gap-[2px] border-b border-line px-4 py-2 last:border-b-0">
+                  <span className="font-mono text-ink">
+                    #{m.id} <span className="break-all text-slate-500">{m.var}</span>
+                  </span>
+                  {m.msg && <span className="text-slate-600">{m.msg}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {d.rule_id > 0 && can("admin") && <RuleActions id={d.id} ruleId={d.rule_id} matched={d.matched_rules ?? []} />}
         </div>
       )}
 
@@ -210,11 +222,15 @@ function Field({ name, mono, title, children }: { name: string; mono?: boolean; 
   );
 }
 
+// CRS's "Inbound Anomaly Score Exceeded": it blocks on the sum of other rules.
+const ANOMALY_RULE = 949110;
+
 const ghost = "rounded-sm border border-edge px-3 py-2 font-mono text-[11px] uppercase text-ink hover:bg-surface disabled:opacity-50";
 
 // RuleActions: admin-only feedback on the rule that blocked, and a one-click
-// exception for this service.
-function RuleActions({ id }: { id: number }) {
+// exception for this service: for the blocking rule, or for one of the rules
+// behind a CRS anomaly block (issue #390), which is usually what to turn off.
+function RuleActions({ id, ruleId, matched }: { id: number; ruleId: number; matched: MatchedRule[] }) {
   const feedback = useRuleFeedback(id);
   const exception = useLogException(id);
   const [msg, setMsg] = useState("");
@@ -226,14 +242,19 @@ function RuleActions({ id }: { id: number }) {
       onError: (e) => setMsg(e.message || "Failed to save. Try again."),
     });
   };
-  const except = () => {
-    if (!window.confirm("Disable this rule for this service? The WAF reloads immediately.")) return;
+  const except = (rule?: number) => {
+    const question =
+      rule === undefined && ruleId === ANOMALY_RULE
+        ? `Rule ${ANOMALY_RULE} is the CRS anomaly score total: disabling it turns off nearly all CRS blocking for this service. Disable it anyway? The WAF reloads immediately.`
+        : `Disable rule ${rule ?? ruleId} for this service? The WAF reloads immediately.`;
+    if (!window.confirm(question)) return;
     setMsg("Saving…");
-    exception.mutate(undefined, {
-      onSuccess: (r) => setMsg(`Rule disabled for ${r.service}.`),
+    exception.mutate(rule, {
+      onSuccess: (r) => setMsg(`Rule ${r.rule_id} disabled for ${r.service}.`),
       onError: (e) => setMsg(e.message || "Failed to save. Try again."),
     });
   };
+  const ruleIds = [...new Set(matched.map((m) => m.id))];
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <span className="w-full text-[11px] text-slate-500">Was this rule correct?</span>
@@ -243,7 +264,12 @@ function RuleActions({ id }: { id: number }) {
       <button type="button" disabled={busy} onClick={() => mark(false)} className={ghost}>
         Correct block
       </button>
-      <button type="button" disabled={busy} onClick={except} className={ghost}>
+      {ruleIds.map((r) => (
+        <button key={r} type="button" disabled={busy} onClick={() => except(r)} className={ghost}>
+          Disable #{r}
+        </button>
+      ))}
+      <button type="button" disabled={busy} onClick={() => except()} className={ghost}>
         Create exception
       </button>
       <span role="status" className="w-full text-[11px] text-slate-500">

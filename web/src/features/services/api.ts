@@ -23,7 +23,7 @@ export type Gate = {
   wait_message: string;
   crawlers: "bypass" | "deny";
 };
-export type Uploads = { large_js: boolean; multipart_mb: number; malware_scan: "" | "log" | "block" };
+export type Uploads = { large_js: boolean; multipart_mb: number; malware_scan: "" | "log" | "block"; stream_paths: string };
 export type MCP = { mode: Mode3; path: string; origins: string[]; methods: string[]; tools: string[] };
 export type JWT = { mode: Mode3; jwks_url: string; public_key: string; issuer: string; audience: string; algorithms: string[]; prefixes: string[] };
 export type CSPScript = { origin: string; page: string; first_seen: string };
