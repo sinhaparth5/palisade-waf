@@ -28,6 +28,7 @@ import (
 	"palisade/internal/security/egress"
 	"palisade/internal/security/jwtauth"
 	"palisade/internal/security/ratelimit"
+	"palisade/internal/security/sequence"
 	"palisade/internal/storage"
 
 	"golang.org/x/crypto/acme/autocert"
@@ -155,6 +156,7 @@ type Registry struct {
 	jwt       map[string]*jwtauth.Verifier  // service name -> bearer-token check (issue #279)
 	rateRules map[string][]RateRule         // service name -> per-path rate limits (issue #280)
 	stream    map[string][]StreamPath       // service name -> uninspected body paths (issue #389)
+	sequences map[string][]sequence.Rule    // service name -> request-order rules (issue #404)
 	stopCheck chan struct{}                 // closed on Reload to stop the previous active health checks
 	honeypots []string                      // see Honeypot
 	trusted   []netip.Prefix                // see Trusted
@@ -243,6 +245,10 @@ func (r *Registry) Reload(db *storage.DB) error {
 	if err != nil {
 		return err
 	}
+	storedSeq, err := db.ListServiceSequence()
+	if err != nil {
+		return err
+	}
 	learn, err := db.ListServiceAPILearn()
 	if err != nil {
 		return err
@@ -252,6 +258,7 @@ func (r *Registry) Reload(db *storage.DB) error {
 		list[i].Policy = policies[list[i].ID]
 		list[i].Stuffing = stuffing[list[i].ID]
 		list[i].WebSocket = websockets[list[i].ID]
+		list[i].Sequence = storedSeq[list[i].ID]
 		list[i].APILearn = learn[list[i].ID]
 		list[i].BackendCA = backendCAs[list[i].ID]
 	}
@@ -566,6 +573,7 @@ func (r *Registry) Reload(db *storage.DB) error {
 	}
 
 	stream := buildStreamPaths(list)
+	sequences := buildSequences(list)
 	r.mu.Lock()
 	oldLimiters, oldRateRules := r.limiters, r.rateRules
 	oldList, oldCached, oldVarnish := r.list, r.cached, r.varnish
@@ -582,6 +590,7 @@ func (r *Registry) Reload(db *storage.DB) error {
 	r.jwt = jwt
 	r.rateRules = rateRules
 	r.stream = stream
+	r.sequences = sequences
 	r.csp = cspNames
 	r.mu.Unlock()
 

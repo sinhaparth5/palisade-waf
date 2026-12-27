@@ -136,6 +136,18 @@ describe("services: request and response checks", () => {
     await vi.waitFor(() => expect(api.calls("PUT /api/services/1/websocket")[0]?.json).toEqual({ mode: "enforce", max_message_kib: 256, per_second: 50, crs: true }));
   });
 
+  it("saves request order rules (#404)", async () => {
+    const api = mockApi({ ...base([svc()]), "GET /api/services/1/openapi": reply(200, { mode: "off", spec: "" }), "PUT /api/services/1/sequence": reply(204) });
+    const { user } = await renderRoute("/services");
+    const d = await openEdit(user);
+    await user.click(d.getByRole("tab", { name: "Requests" }));
+    const q = form(d, "Request order");
+    await user.type(q.getByLabelText("Rules"), "POST /confirm requires GET /cart within 10m");
+    await user.selectOptions(q.getByLabelText("Mode"), "enforce");
+    await user.click(q.getByRole("button", { name: /Save/ }));
+    await vi.waitFor(() => expect(api.calls("PUT /api/services/1/sequence")[0]?.json).toEqual({ mode: "enforce", rules: "POST /confirm requires GET /cart within 10m" }));
+  });
+
   it("approves script sources, warns about new ones and returns to report-only", async () => {
     const api = mockApi({
       ...base([

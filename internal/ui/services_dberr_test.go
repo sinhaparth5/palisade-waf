@@ -28,6 +28,7 @@ var serviceTabRoutes = []struct {
 	{http.MethodPut, "/policy", svcPolicy{Mode: "off"}},
 	{http.MethodPut, "/stuffing", svcStuffing{Mode: "off"}},
 	{http.MethodPut, "/websocket", svcWebSocket{Mode: "off"}},
+	{http.MethodPut, "/sequence", svcSequence{Mode: "off"}},
 	{http.MethodPut, "/api-learn", map[string]bool{"enabled": true}},
 	{http.MethodDelete, "/endpoints", nil},
 	{http.MethodPut, "/responses", map[string]string{"mode": "log"}},
