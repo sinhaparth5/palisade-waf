@@ -51,6 +51,8 @@ func FuzzRateRules(f *testing.F) {
 	for _, s := range []string{
 		"POST /reset 5/m 5\n* /api* 10 20", "# c\nget / 1/h 1", "POST /x NaN 5", "POST /x 1/d 5",
 		"POST /x 5 0", "P0ST /x 5 5", "POST /a*b 5 5", "POST /x +1e6 +100000",
+		"POST /login 5/m 5 key=header:x-api-key", "GET / 1 1 key=cookie:sid", "* /a 1 1 key=jwt:sub",
+		"GET / 1 1 key=header:", "GET / 1 1 key=cookie:a;b", "GET / 1 1 key=jwt:email",
 		strings.Repeat("GET /a 1 1\n", maxRateRules+1),
 	} {
 		f.Add(s)
@@ -76,6 +78,9 @@ func FuzzRateRules(f *testing.F) {
 			}
 			if !(r.RPS > 0 && r.RPS <= 1e6) || r.Burst < 1 || r.Burst > 100000 {
 				t.Fatalf("rule %q: rps %v burst %d", r.Text, r.RPS, r.Burst)
+			}
+			if r.Key != "" && r.Key != "jwt:sub" && !strings.HasPrefix(r.Key, "header:") && !strings.HasPrefix(r.Key, "cookie:") {
+				t.Fatalf("key %q", r.Key)
 			}
 			texts[i] = r.Text
 		}

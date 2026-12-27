@@ -483,6 +483,17 @@ func (h *Handler) Handle(c *echo.Context) error {
 		return deny(c, http.StatusTooManyRequests, "rate_limited", reqID, map[string]any{"error": "too many requests"})
 	}
 
+	// allowPath counts the request against pathRule (stage 4.55).
+	var pathRule *services.RateRule
+	allowPath := func(sub string) error {
+		pRes := pathRule.Allow(r, rlKey, sub)
+		setRateLimitHeaders(c.Response().Header(), pRes)
+		if !pRes.Allowed {
+			return tooMany(pRes, "rate_limited:path "+pathRule.Text)
+		}
+		return nil
+	}
+
 	// 4.5 Per-service rate limit — only if the matched service has its own limit.
 	if app != nil && !open {
 		svRes := h.registry.AllowService(app.Name, rlKey)
@@ -496,11 +507,12 @@ func (h *Handler) Handle(c *echo.Context) error {
 		if app.Prefix != "" && services.PrefixMatch(path, app.Prefix) {
 			path = services.StripPrefix(path, app.Prefix)
 		}
-		if pRes, rule := h.registry.AllowPath(app.Name, r.Method, path, rlKey); rule != "" {
-			setRateLimitHeaders(c.Response().Header(), pRes)
-			if !pRes.Allowed {
-				return tooMany(pRes, "rate_limited:path "+rule)
+		// A rule keyed on the JWT subject waits for stage 4.8 (issue #399).
+		if pathRule = h.registry.MatchPath(app.Name, r.Method, path); pathRule != nil && pathRule.Key != "jwt:sub" {
+			if err := allowPath(""); err != nil {
+				return err
 			}
+			pathRule = nil
 		}
 	}
 	// 4.6 Login protection (issue #132): a strict limit on submissions only,
@@ -549,6 +561,12 @@ func (h *Handler) Handle(c *echo.Context) error {
 					return deny(c, http.StatusUnauthorized, "jwt_invalid", reqID, map[string]any{"error": "valid bearer token required"})
 				}
 			}
+		}
+	}
+
+	if pathRule != nil {
+		if err := allowPath(jwtSub); err != nil {
+			return err
 		}
 	}
 

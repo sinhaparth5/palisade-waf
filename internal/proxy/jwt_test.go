@@ -113,6 +113,29 @@ func TestEdgeJWT(t *testing.T) {
 		})
 	}
 
+	// Issue #399: a path limit keyed on the verified subject counts one user
+	// across IPs, so it runs after the JWT check.
+	if err := db.SetServiceJWT(svc.ID, storage.ServiceJWT{Mode: "enforce", PublicKey: pub, Prefixes: "/api"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetServiceRateRules(svc.ID, "GET /api 1/h 1 key=jwt:sub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Reload(db); err != nil {
+		t.Fatal(err)
+	}
+	for _, ip := range []string{"198.51.100.1", "198.51.100.2"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/x", nil)
+		req.RemoteAddr = ip + ":1234"
+		req.Header.Set("Authorization", "Bearer "+valid)
+		rec := httptest.NewRecorder()
+		_ = h.Handle(e.NewContext(req, rec))
+		want := map[string]int{"198.51.100.1": http.StatusOK, "198.51.100.2": http.StatusTooManyRequests}[ip]
+		if rec.Code != want {
+			t.Fatalf("%s: status %d, want %d", ip, rec.Code, want)
+		}
+	}
+
 	// Trusted IPs skip the WAF but not authentication, so only the canonical
 	// path stops a dot segment walking around the prefix (CRS would catch it
 	// for anyone else).
