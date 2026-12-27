@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"palisade/internal/security/privacypass"
 	"palisade/internal/security/ratelimit"
 )
 
@@ -78,6 +79,41 @@ type Challenger struct {
 
 	// CAPTCHA fallback, set by WithCaptcha; captchaProvider "" = off.
 	captchaProvider, captchaSiteKey, captchaSecret string
+
+	// pp accepts Privacy Pass tokens in place of the PoW, set by
+	// WithPrivacyPass; nil = off (issue #405).
+	pp *privacypass.Verifier
+}
+
+// WithPrivacyPass lets a Privacy Pass token from one of v's issuers stand in
+// for the PoW, and returns c. Call before the Challenger is shared.
+func (c *Challenger) WithPrivacyPass(v *privacypass.Verifier) *Challenger {
+	if c != nil {
+		c.pp = v
+	}
+	return c
+}
+
+// ServePrivateToken handles GET /_cz/pat, which the challenge page fetches
+// while it solves the PoW. Without a token it answers 401 with a
+// WWW-Authenticate: PrivateToken challenge per issuer; a browser holding a
+// token for one (Safari's Private Access Tokens) retries with it, and a
+// valid one gets the normal pass cookie. Reports whether it issued one.
+func (c *Challenger) ServePrivateToken(w http.ResponseWriter, r *http.Request, clientIP string) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	if !c.pp.Enabled() {
+		http.NotFound(w, r)
+		return false
+	}
+	origin, now := privacypass.Origin(r.Host), time.Now()
+	if auth := r.Header.Get("Authorization"); auth != "" && c.pp.Verify(auth, origin, now) == nil {
+		c.issueCookie(w, r, clientIP, "")
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	w.Header().Set("WWW-Authenticate", c.pp.Challenge(origin, now))
+	w.WriteHeader(http.StatusUnauthorized)
+	return false
 }
 
 // New creates a Challenger.
@@ -240,6 +276,9 @@ func (c *Challenger) ServePage(w http.ResponseWriter, r *http.Request) {
 		"exp":      expiry,
 		"sig":      sig,
 		"redirect": redir,
+	}
+	if c.pp.Enabled() {
+		page["pat"] = true
 	}
 	if c.captchaProvider != "" {
 		page["captcha"] = map[string]string{

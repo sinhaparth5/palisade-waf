@@ -357,6 +357,18 @@ func (db *DB) GetCaptchaConfig() (CaptchaConfig, error) {
 	return c, nil
 }
 
+// GetPrivacyPassIssuers returns the Privacy Pass issuer host names whose
+// tokens stand in for the PoW challenge (issue #405); none = off.
+func (db *DB) GetPrivacyPassIssuers() ([]string, error) {
+	v, err := db.getMeta("privacy_pass_issuers")
+	return strings.Fields(v), err
+}
+
+// SetPrivacyPassIssuers stores the issuer list.
+func (db *DB) SetPrivacyPassIssuers(names []string) error {
+	return db.setMeta("privacy_pass_issuers", strings.Join(names, " "))
+}
+
 func (db *DB) SetCaptchaConfig(c CaptchaConfig) error {
 	if err := db.setMeta("captcha_provider", c.Provider); err != nil {
 		return err

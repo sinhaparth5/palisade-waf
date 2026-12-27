@@ -151,6 +151,29 @@ func (h *Handler) ServeChallengeVerify(w http.ResponseWriter, r *http.Request) {
 	ch.ServeVerify(w, r, h.realIP(r))
 }
 
+// ServePrivateToken answers the challenge page's Privacy Pass request
+// (issue #405). A redeemed token is logged as bot_challenge:privacypass,
+// unblocked, for the service of the page's host.
+func (h *Handler) ServePrivateToken(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	h.challengerMu.RLock()
+	ch := h.challenger
+	h.challengerMu.RUnlock()
+	if ch == nil {
+		http.NotFound(w, r)
+		return
+	}
+	clientIP := h.realIP(r)
+	if !ch.ServePrivateToken(w, r, clientIP) {
+		return
+	}
+	appName := unmatchedHostAppName
+	if app := h.registry.Match(r.Host, "/"); app != nil {
+		appName = app.Name
+	}
+	h.logChallenged(r, appName, clientIP, http.StatusNoContent, "bot_challenge:privacypass", time.Since(start), reqMeta{RequestID: generateRequestID()})
+}
+
 // ServeFingerprintJS serves the vendored FingerprintJS bundle used by the
 // challenge page. Registered as GET /_cz/fp.js alongside the other challenge
 // routes so it exists regardless of whether bot protection is currently on.

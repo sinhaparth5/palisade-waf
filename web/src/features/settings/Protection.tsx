@@ -39,7 +39,7 @@ export function BotCard({ v }: { v: Bot }) {
       }
       pending={save.isPending}
       error={e}
-      fields={["threshold", "ttl", "captcha_provider", "captcha_site_key", "captcha_secret", ...aiCategories.map((c) => c.key)]}
+      fields={["threshold", "ttl", "captcha_provider", "captcha_site_key", "captcha_secret", "privacy_pass_issuers", ...aiCategories.map((c) => c.key)]}
       onSubmit={(f) =>
         save.mutate(
           {
@@ -52,6 +52,7 @@ export function BotCard({ v }: { v: Bot }) {
             ai_training: str(f, "ai_training") as AIAction,
             ai_search: str(f, "ai_search") as AIAction,
             ai_user: str(f, "ai_user") as AIAction,
+            privacy_pass_issuers: str(f, "privacy_pass_issuers").split(/\s+/).filter(Boolean),
           },
           { onSuccess: saved },
         )
@@ -82,6 +83,18 @@ export function BotCard({ v }: { v: Bot }) {
           <input name="captcha_secret" type="password" autoComplete="off" placeholder={v.captcha_secret_set ? "••••••••••••" : ""} className={field} />
         </FormRow>
       </div>
+      <FormRow
+        label="Privacy Pass issuers"
+        error={fieldError(e, "privacy_pass_issuers")}
+        help={
+          <>
+            One issuer host name per line, e.g. <code className={code}>pat-issuer.cloudflare.com</code>. A browser holding a token from one (Safari&apos;s Private Access Tokens) passes the challenge without the proof-of-work. Keys are
+            fetched from each issuer&apos;s directory every hour. Leave empty to turn it off.
+          </>
+        }
+      >
+        <textarea name="privacy_pass_issuers" rows={2} spellCheck={false} defaultValue={v.privacy_pass_issuers.join("\n")} className={cn(field, "font-mono")} />
+      </FormRow>
       <div className="border-t border-line pt-3">
         <p className="text-[13px] font-medium text-ink">AI crawlers</p>
         <p className={cn(help, "mt-[2px] mb-3 leading-[1.6]")}>

@@ -10,6 +10,7 @@ import (
 	"palisade/internal/notify/mailer"
 	"palisade/internal/security/bot"
 	"palisade/internal/security/challenge"
+	"palisade/internal/security/privacypass"
 	"palisade/internal/services"
 	"palisade/internal/storage"
 	"path/filepath"
@@ -83,6 +84,9 @@ type botView struct {
 	AITraining       string `json:"ai_training"`
 	AISearch         string `json:"ai_search"`
 	AIUser           string `json:"ai_user"`
+	// PrivacyPassIssuers are issuer host names whose tokens stand in for
+	// the PoW (issue #405); none = off.
+	PrivacyPassIssuers []string `json:"privacy_pass_issuers"`
 }
 
 type rateLimitView struct {
@@ -122,10 +126,14 @@ func (h *Handler) Protection(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	issuers, err := h.db.GetPrivacyPassIssuers()
+	if err != nil {
+		return err
+	}
 	p := bot.ParseAIPolicy(ai)
 	return c.JSON(http.StatusOK, map[string]any{
 		"bot": botView{Enabled: botOn, Threshold: threshold, TTL: ttl, CaptchaProvider: captcha.Provider, CaptchaSiteKey: captcha.SiteKey,
-			CaptchaSecretSet: captcha.Secret != "", AITraining: p[bot.AITraining], AISearch: p[bot.AISearch], AIUser: p[bot.AIUser]},
+			CaptchaSecretSet: captcha.Secret != "", AITraining: p[bot.AITraining], AISearch: p[bot.AISearch], AIUser: p[bot.AIUser], PrivacyPassIssuers: nonNil(issuers)},
 		"rate_limit":  rateLimitView{rlOn, rps, burst},
 		"trusted_ips": nonNil(trusted),
 		"varnish":     varnishView{vc.Enabled, vc.Addr},
@@ -170,7 +178,24 @@ func (h *Handler) SetBot(c *echo.Context) error {
 			rc["ai_"+cat] = "Pick allow, challenge or block."
 		}
 	}
+	var issuers []string
+	for _, n := range v.PrivacyPassIssuers {
+		n = strings.ToLower(strings.TrimSpace(n))
+		switch {
+		case n == "" || slices.Contains(issuers, n):
+		case !privacypass.ValidIssuer(n):
+			rc["privacy_pass_issuers"] = n + " is not an issuer host name."
+		default:
+			issuers = append(issuers, n)
+		}
+	}
+	if len(issuers) > privacypass.MaxIssuers {
+		rc["privacy_pass_issuers"] = fmt.Sprintf("At most %d issuers.", privacypass.MaxIssuers)
+	}
 	if err := rc.err(); err != nil {
+		return err
+	}
+	if err := h.db.SetPrivacyPassIssuers(issuers); err != nil {
 		return err
 	}
 	if err := h.db.SetBotSettings(v.Enabled, v.Threshold, v.TTL); err != nil {

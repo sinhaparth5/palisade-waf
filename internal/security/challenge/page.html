@@ -282,7 +282,10 @@
     }).then(function (resp) { if (!resp.ok) throw resp; });
   }
 
+  var done = false;
   function passed() {
+    if (done) return;
+    done = true;
     widget.hidden = false;
     setState('ok', 'Verification successful');
     hint.textContent = 'Redirecting…';
@@ -300,6 +303,7 @@
 
   var fellBack = false;
   function failed(err) {
+    if (done) return;
     if (stale()) return restart();
     if (cfg.captcha && !fellBack) return captchaFallback();
     widget.hidden = false;
@@ -350,6 +354,12 @@
     if (started || document.hidden) return;
     if (stale()) return restart();
     started = true;
+    // Privacy Pass (issue #405): a browser holding a token from a trusted
+    // issuer answers the 401 with it and passes without the PoW. Others get
+    // the 401 and carry on with the PoW below.
+    if (cfg.pat) {
+      fetch('/_cz/pat', { cache: 'no-store' }).then(function (r) { if (r.ok) passed(); }, function () {});
+    }
     Promise.all([solve(cfg.nonce), getVisitorId()])
       .then(function (results) { return verify({ solution: results[0], visitor_id: results[1] }); })
       .then(passed, failed);

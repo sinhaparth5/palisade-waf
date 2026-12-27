@@ -165,6 +165,7 @@ func TestReturningChallengeNeverScores(t *testing.T) {
 		ban    bool
 	}{
 		{"bot_challenge:returning", false},
+		{"bot_challenge:privacypass", false},
 		{"bot_challenge:adaptive", true},
 		{"bot_challenge:login", true},
 	} {

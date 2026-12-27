@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,6 +34,8 @@ func TestProtectionSettings(t *testing.T) {
 		{"bot", botView{Threshold: 8, TTL: 600, CaptchaProvider: "hcaptcha", CaptchaSecret: "x"}, "captcha_site_key"},
 		{"bot", botView{Threshold: 8, TTL: 600, CaptchaProvider: "hcaptcha", CaptchaSiteKey: "x"}, "captcha_secret"},
 		{"bot", botView{Threshold: 8, TTL: 600, AISearch: "maybe"}, "ai_search"},
+		{"bot", botView{Threshold: 8, TTL: 600, PrivacyPassIssuers: []string{"https://issuer.example"}}, "privacy_pass_issuers"},
+		{"bot", botView{Threshold: 8, TTL: 600, PrivacyPassIssuers: strings.Fields("a.x b.x c.x d.x e.x f.x g.x h.x i.x")}, "privacy_pass_issuers"},
 		{"rate-limit", rateLimitView{Enabled: true, RPS: 0, Burst: 5}, "rps"},
 		{"rate-limit", rateLimitView{Enabled: true, RPS: 5, Burst: 0}, "burst"},
 		{"trusted-ips", map[string]string{"trusted_ips": "10.0.0.1 nope"}, "trusted_ips"},
@@ -53,7 +56,7 @@ func TestProtectionSettings(t *testing.T) {
 		body any
 	}{
 		{"bot", goodBot},
-		{"bot", botView{Enabled: true, Threshold: 9, TTL: 600, CaptchaProvider: "turnstile", CaptchaSiteKey: "site2", AITraining: "block", AIUser: "allow"}}, // blank secret kept
+		{"bot", botView{Enabled: true, Threshold: 9, TTL: 600, CaptchaProvider: "turnstile", CaptchaSiteKey: "site2", AITraining: "block", AIUser: "allow", PrivacyPassIssuers: []string{" PAT-Issuer.cloudflare.com ", "pat-issuer.cloudflare.com", ""}}}, // blank secret kept
 		{"rate-limit", rateLimitView{Enabled: true, RPS: 2.5, Burst: 10}},
 		{"rate-limit", rateLimitView{Enabled: false}}, // off with blanks keeps the numbers
 		{"trusted-ips", map[string]string{"trusted_ips": "203.0.113.10\n198.51.100.0/24 203.0.113.10"}},
@@ -78,7 +81,7 @@ func TestProtectionSettings(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "s3cret") {
 		t.Fatalf("read: %d %s", rec.Code, rec.Body)
 	}
-	if b := p.Bot; !b.Enabled || b.Threshold != 9 || b.CaptchaSiteKey != "site2" || !b.CaptchaSecretSet || b.AITraining != "block" || b.AISearch != "" || b.AIUser != "allow" {
+	if b := p.Bot; !b.Enabled || b.Threshold != 9 || b.CaptchaSiteKey != "site2" || !b.CaptchaSecretSet || b.AITraining != "block" || b.AISearch != "" || b.AIUser != "allow" || !slices.Equal(b.PrivacyPassIssuers, []string{"pat-issuer.cloudflare.com"}) {
 		t.Errorf("bot = %+v", b)
 	}
 	if cc, _ := env.db.GetCaptchaConfig(); cc.Secret != "s3cret" {
