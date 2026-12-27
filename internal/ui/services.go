@@ -309,6 +309,24 @@ func stuffingView(st storage.Stuffing) svcStuffing {
 	return svcStuffing{st.Mode, nonNil(st.UserFields), nonNil(st.FailStatus), st.FailLocation, st.UserLimit, st.ServiceLimit, st.WindowMins}
 }
 
+// svcWebSocket is WebSocket message inspection (issue #403).
+type svcWebSocket struct {
+	Mode          string `json:"mode"`
+	MaxMessageKiB int    `json:"max_message_kib"`
+	PerSecond     int    `json:"per_second"`
+	CRS           bool   `json:"crs"`
+}
+
+// webSocketDefaults is what the form starts from while it is off.
+var webSocketDefaults = svcWebSocket{Mode: "off", MaxMessageKiB: 64, PerSecond: 50}
+
+func webSocketView(w storage.WebSocket) svcWebSocket {
+	if w.Mode == "" {
+		return webSocketDefaults
+	}
+	return svcWebSocket{w.Mode, w.MaxMessageKiB, w.PerSecond, w.CRS}
+}
+
 type svcCache struct {
 	Enabled       bool   `json:"enabled"`
 	BySession     bool   `json:"by_session"`
@@ -359,6 +377,7 @@ type serviceJSON struct {
 	Cookies     svcCookies   `json:"cookies"`
 	Policy      svcPolicy    `json:"policy"`
 	Stuffing    svcStuffing  `json:"stuffing"`
+	WebSocket   svcWebSocket `json:"websocket"`
 	APILearn    bool         `json:"api_learn"`
 	Responses   string       `json:"responses"`
 	Cache       svcCache     `json:"cache"`
@@ -438,6 +457,7 @@ func serviceToJSON(v ServiceView, admin bool) serviceJSON {
 		Cookies:   svcCookies{v.CookiesOn, lines(v.CookieExempt)},
 		Policy:    svcPolicy{cmp.Or(s.Policy.Mode, "off"), nonNil(s.Policy.Methods), nonNil(s.Policy.ContentTypes), s.Policy.MaxBodyKiB},
 		Stuffing:  stuffingView(s.Stuffing),
+		WebSocket: webSocketView(s.WebSocket),
 		APILearn:  s.APILearn,
 		Responses: s.ResponseInspect,
 		Cache:     svcCache{s.CacheEnabled, s.CacheBySession, s.SessionCookieName, s.CacheTTLFloor, s.CacheTTLCeiling, s.CacheGrace, s.CacheKeep, s.CacheRules},
@@ -1323,6 +1343,43 @@ func (h *Handler) SetServiceStuffingJSON(c *echo.Context) error {
 		return fieldError("mode", "Pick off, log or enforce.")
 	}
 	if err := h.db.SetServiceStuffing(s.ID, st); err != nil {
+		return err
+	}
+	return h.applied(c, false)
+}
+
+// SetServiceWebSocketJSON answers PUT /api/services/:id/websocket: message
+// limits and an optional CRS check after a WebSocket upgrade (issue #403).
+func (h *Handler) SetServiceWebSocketJSON(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	var v svcWebSocket
+	if err := c.Bind(&v); err != nil {
+		return badBody("Send a JSON body.")
+	}
+	w := storage.WebSocket{Mode: v.Mode, MaxMessageKiB: v.MaxMessageKiB, PerSecond: v.PerSecond, CRS: v.CRS}
+	switch w.Mode {
+	case "off":
+		w = storage.WebSocket{}
+	case "log", "enforce":
+		if w.MaxMessageKiB < 0 || w.MaxMessageKiB > 16384 {
+			return fieldError("max_message_kib", "Between 0 and 16384 KiB (16 MiB).")
+		}
+		if w.CRS && (w.MaxMessageKiB == 0 || w.MaxMessageKiB > 1024) {
+			return fieldError("max_message_kib", "With the CRS check a message is held until it is checked: set at most 1024 KiB.")
+		}
+		if w.PerSecond < 0 || w.PerSecond > 10000 {
+			return fieldError("per_second", "Between 0 and 10000.")
+		}
+		if w.MaxMessageKiB == 0 && w.PerSecond == 0 && !w.CRS {
+			return fieldError("max_message_kib", "Set a size or rate limit or the CRS check, or turn this off.")
+		}
+	default:
+		return fieldError("mode", "Pick off, log or enforce.")
+	}
+	if err := h.db.SetServiceWebSocket(s.ID, w); err != nil {
 		return err
 	}
 	return h.applied(c, false)

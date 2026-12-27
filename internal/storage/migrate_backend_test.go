@@ -70,6 +70,10 @@ func TestMigrateConfigInto(t *testing.T) {
 	if err := source.SetServiceStuffing(1, stuffing); err != nil {
 		t.Fatal(err)
 	}
+	ws := WebSocket{Mode: "enforce", MaxMessageKiB: 64, PerSecond: 20, CRS: true}
+	if err := source.SetServiceWebSocket(1, ws); err != nil {
+		t.Fatal(err)
+	}
 	if err := source.SetServiceAPILearn(1, true); err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +184,9 @@ func TestMigrateConfigInto(t *testing.T) {
 	}
 	if st, _ := target.ListServiceStuffing(); !reflect.DeepEqual(st[1], stuffing) {
 		t.Errorf("stuffing settings not migrated: %+v", st[1])
+	}
+	if w, _ := target.ListServiceWebSocket(); w[1] != ws {
+		t.Errorf("WebSocket settings not migrated: %+v", w[1])
 	}
 	if l, _ := target.ListServiceAPILearn(); !l[1] {
 		t.Errorf("endpoint discovery switch not migrated")

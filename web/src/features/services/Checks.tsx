@@ -5,9 +5,9 @@ import { boot, can } from "@/lib/boot";
 import { fmtTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Choice, TabForm, code, num, saved, str } from "./form";
-import { lines, useClearEndpoints, useEndpoints, useOpenAPI, useSetService, type CSP, type GraphQL, type JWT, type MCP, type Mode3, type OpenAPI, type Policy, type Service } from "./api";
+import { lines, useClearEndpoints, useEndpoints, useOpenAPI, useSetService, type CSP, type GraphQL, type JWT, type MCP, type Mode3, type OpenAPI, type Policy, type Service, type WebSocket } from "./api";
 
-// The Requests tab (schema, OpenAPI, MCP, GraphQL, JWT, request policy) and the
+// The Requests tab (schema, OpenAPI, MCP, GraphQL, WebSocket, JWT, request policy) and the
 // Responses tab (script inventory, cookies, response inspection). Each
 // check is its own form and route, as in the HTMX Schema tab.
 
@@ -32,6 +32,7 @@ export function RequestsTab({ s }: { s: Service }) {
       <EndpointsForm key={String(s.api_learn)} s={s} />
       <MCPForm key={JSON.stringify(s.mcp)} s={s} />
       <GraphQLForm key={JSON.stringify(s.graphql)} s={s} />
+      <WebSocketForm key={JSON.stringify(s.websocket)} s={s} />
       <JWTForm key={JSON.stringify(s.jwt)} s={s} />
       <PolicyForm key={JSON.stringify(s.policy)} s={s} />
     </>
@@ -277,6 +278,44 @@ function GraphQLForm({ s }: { s: Service }) {
         <option value="off">Off</option>
         <option value="log">Log only</option>
         <option value="enforce">Enforce: 400 over a limit or bad query, 403 introspection, 415 other body types</option>
+      </ModeSelect>
+    </TabForm>
+  );
+}
+
+function WebSocketForm({ s }: { s: Service }) {
+  const save = useSetService<WebSocket>(s.id, "websocket");
+  const e = save.error;
+  const w = s.websocket;
+  return (
+    <TabForm
+      title="WebSocket messages"
+      intro={
+        <>
+          After the upgrade the WAF sees nothing else on a WebSocket. This checks every message the client sends: its size across frames, how many start each second, and protocol errors. Compression is taken out of the handshake so
+          messages stay readable. The CRS check runs each text message through this service&apos;s WAF rules, holding it until it is checked, and costs CPU. 0 is no limit. Trusted IPs skip it like the WAF. Logged as{" "}
+          <code className={code}>ws_violation</code> with the upgrade&apos;s request id.
+        </>
+      }
+      pending={save.isPending}
+      error={e}
+      fields={["mode", "max_message_kib", "per_second"]}
+      onSubmit={(f) =>
+        save.mutate(
+          { mode: str(f, "mode") as Mode3, max_message_kib: num(f, "max_message_kib"), per_second: num(f, "per_second"), crs: f.has("crs") },
+          { onSuccess: saved },
+        )
+      }
+    >
+      <div className="grid grid-cols-2 gap-3">
+        <Num name="max_message_kib" label="Max message KiB" value={w.max_message_kib} error={e} min={0} max={16384} />
+        <Num name="per_second" label="Max messages per second" value={w.per_second} error={e} min={0} max={10000} />
+      </div>
+      <Toggle name="crs" label="Check text messages with the CRS rules" on={w.crs} />
+      <ModeSelect e={e} value={w.mode}>
+        <option value="off">Off</option>
+        <option value="log">Log only</option>
+        <option value="enforce">Enforce: close with 1009 over the size, 1008 over the rate or on a CRS match, 1002 on a protocol error</option>
       </ModeSelect>
     </TabForm>
   );

@@ -239,6 +239,10 @@ func (r *Registry) Reload(db *storage.DB) error {
 	if err != nil {
 		return err
 	}
+	websockets, err := db.ListServiceWebSocket()
+	if err != nil {
+		return err
+	}
 	learn, err := db.ListServiceAPILearn()
 	if err != nil {
 		return err
@@ -247,6 +251,7 @@ func (r *Registry) Reload(db *storage.DB) error {
 		list[i].Gate = gates[list[i].ID]
 		list[i].Policy = policies[list[i].ID]
 		list[i].Stuffing = stuffing[list[i].ID]
+		list[i].WebSocket = websockets[list[i].ID]
 		list[i].APILearn = learn[list[i].ID]
 		list[i].BackendCA = backendCAs[list[i].ID]
 	}
