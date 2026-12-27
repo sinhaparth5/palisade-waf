@@ -381,6 +381,23 @@ func (db *DB) schemaStatements() []string {
 			window_mins   INTEGER NOT NULL DEFAULT 0
 		)`,
 
+		// Endpoint discovery (issue #398): a service_api_learn row means on;
+		// api_endpoints holds what was learned, shapes only (method and path
+		// template), never values. content_types is space-separated.
+		`CREATE TABLE IF NOT EXISTS service_api_learn (
+			service_id INTEGER PRIMARY KEY
+		)`,
+		`CREATE TABLE IF NOT EXISTS api_endpoints (
+			service_id    INTEGER NOT NULL,
+			method        VARCHAR(16) NOT NULL,
+			path          VARCHAR(512) NOT NULL,
+			content_types TEXT NOT NULL,
+			first_seen    DATETIME NOT NULL,
+			last_seen     DATETIME NOT NULL,
+			hits          INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (service_id, method, path)
+		)`,
+
 		// Maintenance mode and waiting room per service (issue #198).
 		// Schedule bounds are RFC 3339 text, "" for none.
 		`CREATE TABLE IF NOT EXISTS service_gate (

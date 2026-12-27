@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { FormRow } from "@/components/layout/Page";
 import { Num, Toggle, field, fieldError, help } from "@/features/rules/shared";
-import { can } from "@/lib/boot";
+import { boot, can } from "@/lib/boot";
 import { fmtTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Choice, TabForm, code, num, saved, str } from "./form";
-import { lines, useOpenAPI, useSetService, type CSP, type GraphQL, type JWT, type MCP, type Mode3, type OpenAPI, type Policy, type Service } from "./api";
+import { lines, useClearEndpoints, useEndpoints, useOpenAPI, useSetService, type CSP, type GraphQL, type JWT, type MCP, type Mode3, type OpenAPI, type Policy, type Service } from "./api";
 
 // The Requests tab (schema, OpenAPI, MCP, GraphQL, JWT, request policy) and the
 // Responses tab (script inventory, cookies, response inspection). Each
@@ -29,6 +29,7 @@ export function RequestsTab({ s }: { s: Service }) {
     <>
       <SchemaForm key={JSON.stringify(s.schema)} s={s} />
       <OpenAPIForm s={s} />
+      <EndpointsForm key={String(s.api_learn)} s={s} />
       <MCPForm key={JSON.stringify(s.mcp)} s={s} />
       <GraphQLForm key={JSON.stringify(s.graphql)} s={s} />
       <JWTForm key={JSON.stringify(s.jwt)} s={s} />
@@ -122,6 +123,66 @@ function OpenAPIFields({ s, o }: { s: Service; o: OpenAPI }) {
         <option value="log">Log only</option>
         <option value="enforce">Enforce: 404 unknown route, 405 method, 400 bad request</option>
       </ModeSelect>
+    </TabForm>
+  );
+}
+
+function EndpointsForm({ s }: { s: Service }) {
+  const save = useSetService<{ enabled: boolean }>(s.id, "api-learn");
+  const clear = useClearEndpoints(s.id);
+  const q = useEndpoints(s.id);
+  const eps = q.data?.endpoints ?? [];
+  return (
+    <TabForm
+      title="Endpoint discovery"
+      intro="Learns this service's API from requests the backend answered with 2xx or 3xx: the method and the path, with ids such as numbers and UUIDs shown as {id}. Only shapes are kept, never values. Download the list as an OpenAPI draft, read it over, then load it into the OpenAPI spec above."
+      pending={save.isPending}
+      error={save.error}
+      fields={["enabled"]}
+      onSubmit={(f) => save.mutate({ enabled: str(f, "enabled") === "on" }, { onSuccess: saved })}
+    >
+      <FormRow label="Learn endpoints">
+        <select name="enabled" defaultValue={s.api_learn ? "on" : "off"} className={field}>
+          <option value="off">Off (keep what was learned)</option>
+          <option value="on">On</option>
+        </select>
+      </FormRow>
+      {q.isError ? (
+        <p role="alert" className="text-[12px] text-red-600">
+          Couldn't load the learned endpoints.
+        </p>
+      ) : !q.data ? (
+        <p className={help}>Loading…</p>
+      ) : eps.length ? (
+        <ul className="flex max-h-80 flex-col divide-y divide-line overflow-y-auto border border-line">
+          {eps.map((ep) => (
+            <li key={ep.method + " " + ep.path} className="px-3 py-2">
+              <span className="block wrap-anywhere font-mono text-[12px] text-ink">
+                {ep.method} {ep.path}
+                {ep.new && <span className="ml-2 font-sans text-[11px] text-amber-800">new</span>}
+              </span>
+              <span className="block text-[11px] text-slate-500">
+                {ep.hits.toLocaleString()} hits{ep.content_types.length ? ` · ${ep.content_types.join(", ")}` : ""} · first {fmtTime(ep.first_seen)} · last {fmtTime(ep.last_seen)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className={help}>No endpoints learned yet.</p>
+      )}
+      {eps.length >= (q.data?.max ?? Infinity) && <p className="text-[12px] text-amber-800">The list is full: new endpoints are no longer recorded.</p>}
+      {eps.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <a href={`${boot.admin}/api/services/${s.id}/endpoints/openapi`} download className={cn(field, "w-auto text-center hover:bg-surface")}>
+            Download OpenAPI draft
+          </a>
+          {can("admin") && (
+            <button type="button" disabled={clear.isPending} onClick={() => clear.mutate(undefined)} className={cn(field, "w-auto cursor-pointer text-center hover:bg-surface")}>
+              Clear learned endpoints
+            </button>
+          )}
+        </div>
+      )}
     </TabForm>
   );
 }

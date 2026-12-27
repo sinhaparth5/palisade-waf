@@ -58,6 +58,7 @@ export type Service = {
   cookies: { enabled: boolean; exempt: string[] };
   policy: Policy;
   stuffing: Stuffing;
+  api_learn: boolean;
   responses: "" | "log" | "block";
   cache: Cache;
   compress: boolean;
@@ -109,6 +110,12 @@ export const lines = (s: string) =>
 // Requests tab reads the spec itself.
 export type OpenAPI = { mode: Mode3; spec: string };
 export const useOpenAPI = (id: number) => useQuery({ queryKey: ["services", id, "openapi"], queryFn: () => api<OpenAPI>(`/api/services/${id}/openapi`) });
+
+// Endpoint discovery (issue #398): what a service learned from traffic.
+export type Endpoint = { method: string; path: string; content_types: string[]; first_seen: string; last_seen: string; hits: number; new: boolean };
+export type Endpoints = { endpoints: Endpoint[]; max: number };
+export const useEndpoints = (id: number) => useQuery({ queryKey: ["services", id, "endpoints"], queryFn: () => api<Endpoints>(`/api/services/${id}/endpoints`) });
+export const useClearEndpoints = (id: number) => useServiceWrite(() => api<null>(`/api/services/${id}/endpoints`, { method: "DELETE" }));
 
 export type TLSWrite = { mode: "pool" | "custom" | "auto" | "none"; cert_id?: number; cert_pem?: string; key_pem?: string; acme_email?: string };
 export type MTLSWrite = { mode: TLS["mtls"]["mode"]; ca: string; allow: string[] };

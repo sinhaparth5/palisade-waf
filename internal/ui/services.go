@@ -11,6 +11,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"palisade/internal/security/apidisc"
 	"palisade/internal/security/bot"
 	"palisade/internal/security/csp"
 	"palisade/internal/security/jwtauth"
@@ -358,6 +359,7 @@ type serviceJSON struct {
 	Cookies     svcCookies   `json:"cookies"`
 	Policy      svcPolicy    `json:"policy"`
 	Stuffing    svcStuffing  `json:"stuffing"`
+	APILearn    bool         `json:"api_learn"`
 	Responses   string       `json:"responses"`
 	Cache       svcCache     `json:"cache"`
 	Compress    bool         `json:"compress"`
@@ -436,6 +438,7 @@ func serviceToJSON(v ServiceView, admin bool) serviceJSON {
 		Cookies:   svcCookies{v.CookiesOn, lines(v.CookieExempt)},
 		Policy:    svcPolicy{cmp.Or(s.Policy.Mode, "off"), nonNil(s.Policy.Methods), nonNil(s.Policy.ContentTypes), s.Policy.MaxBodyKiB},
 		Stuffing:  stuffingView(s.Stuffing),
+		APILearn:  s.APILearn,
 		Responses: s.ResponseInspect,
 		Cache:     svcCache{s.CacheEnabled, s.CacheBySession, s.SessionCookieName, s.CacheTTLFloor, s.CacheTTLCeiling, s.CacheGrace, s.CacheKeep, s.CacheRules},
 		Compress:  s.CompressEnabled,
@@ -1182,6 +1185,81 @@ func (h *Handler) SetServicePolicyJSON(c *echo.Context) error {
 		return err
 	}
 	return h.applied(c, false)
+}
+
+// endpointJSON is one learned endpoint (issue #398). New means first seen
+// in the last 7 days.
+type endpointJSON struct {
+	Method       string   `json:"method"`
+	Path         string   `json:"path"`
+	ContentTypes []string `json:"content_types"`
+	FirstSeen    string   `json:"first_seen"`
+	LastSeen     string   `json:"last_seen"`
+	Hits         int      `json:"hits"`
+	New          bool     `json:"new"`
+}
+
+// ServiceEndpointsJSON answers GET /api/services/:id/endpoints.
+func (h *Handler) ServiceEndpointsJSON(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	eps, err := h.db.ListAPIEndpoints(s.ID)
+	if err != nil {
+		return err
+	}
+	weekAgo := time.Now().AddDate(0, 0, -7)
+	out := make([]endpointJSON, len(eps))
+	for i, e := range eps {
+		out[i] = endpointJSON{e.Method, e.Path, nonNil(e.ContentTypes), rfc3339(e.FirstSeen), rfc3339(e.LastSeen), e.Hits, e.FirstSeen.After(weekAgo)}
+	}
+	return c.JSON(http.StatusOK, map[string]any{"endpoints": out, "max": apidisc.MaxPerService})
+}
+
+// ServiceEndpointsOpenAPI answers GET /api/services/:id/endpoints/openapi
+// with the learned endpoints as an OpenAPI 3.1 draft, as a download.
+func (h *Handler) ServiceEndpointsOpenAPI(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	eps, err := h.db.ListAPIEndpoints(s.ID)
+	if err != nil {
+		return err
+	}
+	c.Response().Header().Set("Content-Disposition", `attachment; filename="openapi-draft.json"`)
+	return c.Blob(http.StatusOK, "application/json", apidisc.OpenAPI(s.Name+" (learned)", eps))
+}
+
+// SetServiceAPILearnJSON answers PUT /api/services/:id/api-learn.
+func (h *Handler) SetServiceAPILearnJSON(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	var v struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.Bind(&v); err != nil {
+		return badBody("Send a JSON body.")
+	}
+	if err := h.db.SetServiceAPILearn(s.ID, v.Enabled); err != nil {
+		return err
+	}
+	return h.applied(c, false)
+}
+
+// ClearServiceEndpointsJSON answers DELETE /api/services/:id/endpoints.
+func (h *Handler) ClearServiceEndpointsJSON(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	if err := h.db.ClearAPIEndpoints(s.ID); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // fieldName is a form or JSON key a username may be sent under.

@@ -17,6 +17,7 @@ const events: { value: WebhookEvent; label: string }[] = [
   { value: "blocked", label: "Blocked requests" },
   { value: "challenged", label: "Bot challenges" },
   { value: "scripts", label: "New script sources (CSP)" },
+  { value: "endpoints", label: "New API endpoints (endpoint discovery)" },
 ];
 
 // TestSend sends with the saved settings and says how it went.

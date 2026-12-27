@@ -760,6 +760,9 @@ func (h *Handler) Handle(c *echo.Context) error {
 		r.URL.RawPath = ""
 	}
 
+	if app.APILearn {
+		meta.LearnID, meta.LearnPath, meta.LearnType = app.ID, r.URL.Path, r.Header.Get("Content-Type")
+	}
 	rw := &responseWriter{ResponseWriter: w, status: http.StatusOK}
 	// A clone, so the request log keeps the headers the client really sent.
 	out := r.Clone(r.Context())
@@ -937,6 +940,11 @@ type reqMeta struct {
 	BotScore    int
 	CacheStatus string
 	Exempt      bool // response status never scores in autoban (issue #193)
+	// Endpoint discovery (issue #398): the service id, its prefix-stripped
+	// path and the request's Content-Type, for a service learning endpoints.
+	LearnID   int
+	LearnPath string
+	LearnType string
 }
 
 func (h *Handler) logRequest(r *http.Request, appName, clientIP, country string, status int, wafResult *waf.Result, dur time.Duration, m reqMeta) {
@@ -970,6 +978,9 @@ func (h *Handler) logRequest(r *http.Request, appName, clientIP, country string,
 		CacheStatus:  m.CacheStatus,
 		MatchedRules: matchedJSON(wafResult.Matched),
 		Exempt:       m.Exempt,
+		ServiceID:    m.LearnID,
+		APIPath:      m.LearnPath,
+		ContentType:  m.LearnType,
 	})
 }
 

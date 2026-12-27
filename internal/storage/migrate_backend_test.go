@@ -70,6 +70,9 @@ func TestMigrateConfigInto(t *testing.T) {
 	if err := source.SetServiceStuffing(1, stuffing); err != nil {
 		t.Fatal(err)
 	}
+	if err := source.SetServiceAPILearn(1, true); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := source.AddCSPScript(1, CSPScript{Origin: "https://cdn.example.com", Page: "/", FirstSeen: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +180,9 @@ func TestMigrateConfigInto(t *testing.T) {
 	}
 	if st, _ := target.ListServiceStuffing(); !reflect.DeepEqual(st[1], stuffing) {
 		t.Errorf("stuffing settings not migrated: %+v", st[1])
+	}
+	if l, _ := target.ListServiceAPILearn(); !l[1] {
+		t.Errorf("endpoint discovery switch not migrated")
 	}
 	if u, _ := target.SSOUser("https://idp.example", "sub-1"); u == nil || u.Email != "sso@example.com" {
 		t.Errorf("SSO identity not migrated: %+v", u)

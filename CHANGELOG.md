@@ -17,6 +17,7 @@ rather than growing this file forever.
 - (#399) Rate limit by header, cookie or JWT subject, not only by IP
 - (#397) GraphQL guard per service: depth, alias, batch and introspection limits
 - (#400) Detect credential stuffing spread across many IPs by tracking failed logins per username
+- (#398) Learn API endpoints from traffic and export them as an OpenAPI draft
 
 ## [3.6.1] - 2026-12-27
 

@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ func TestEventCategory(t *testing.T) {
 		{"challenged adaptive", sampleEntry(false, "bot_challenge:adaptive"), "challenged"},
 		{"proxied", sampleEntry(false, ""), "proxied"},
 		{"new script", sampleEntry(false, ActionNewScript), "scripts"},
+		{"new endpoint", sampleEntry(false, ActionNewEndpoint), "endpoints"},
 	}
 	for _, tc := range cases {
 		if got := eventCategory(tc.entry); got != tc.want {
@@ -137,5 +139,18 @@ func TestBuildPayloadUnknownDestinationFallsBackToGeneric(t *testing.T) {
 	want, _ := json.Marshal(entry)
 	if string(got) != string(want) {
 		t.Errorf("unknown destination payload = %s, want generic fallback %s", got, want)
+	}
+}
+
+func TestNewEndpointPayloads(t *testing.T) {
+	entry := storage.RequestLog{AppName: "api", Method: "GET", Path: "/users/{id}", Action: ActionNewEndpoint}
+	for _, dest := range []string{"slack", "discord"} {
+		raw, err := buildPayload(dest, entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(raw); !strings.Contains(s, "New API endpoint") || !strings.Contains(s, "GET /users/{id}") || !strings.Contains(s, "api") {
+			t.Errorf("%s payload %s", dest, s)
+		}
 	}
 }
