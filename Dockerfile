@@ -1,6 +1,6 @@
 # React admin app (web/). The output is the same on every arch, so it builds
 # once on the build platform instead of under QEMU.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine AS web
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
