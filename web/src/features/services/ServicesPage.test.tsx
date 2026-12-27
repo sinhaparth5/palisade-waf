@@ -101,6 +101,14 @@ describe("services page", () => {
     await user.click(d.getByLabelText(/Topic rules: deny/));
     await user.type(d.getByLabelText("Topic rules"), "allow pub devices/%c/#");
     await user.selectOptions(d.getByLabelText("Max QoS"), "1");
+    await user.type(d.getByLabelText("PUBLISHes per second per client"), "5");
+    await user.selectOptions(d.getByLabelText("Payload rules"), "enforce");
+    await user.click(d.getByRole("button", { name: "Add payload rule" }));
+    await user.type(d.getByLabelText("Topic filter"), "devices/%c/temp");
+    await user.type(d.getByLabelText("Max KiB"), "4");
+    await user.click(d.getByLabelText("JSON Schema (optional)"));
+    await user.paste('{"type":"object"}');
+    await user.click(d.getByRole("button", { name: "Add payload rule" })); // a blank row is dropped
     await user.click(d.getByRole("button", { name: /Save/ }));
     await vi.waitFor(() => expect(api.calls("PUT /api/services/1/mqtt")).toHaveLength(2));
     expect(api.calls("PUT /api/services/1/mqtt")[1]!.json).toEqual({
@@ -119,6 +127,10 @@ describe("services page", () => {
       max_qos: 1,
       max_levels: 8,
       max_subs: 50,
+      pub_per_sec: 5,
+      pub_kib_per_sec: 0,
+      schema_mode: "enforce",
+      payload_rules: [{ filter: "devices/%c/temp", max_kib: 4, schema: '{"type":"object"}' }],
     });
   });
 

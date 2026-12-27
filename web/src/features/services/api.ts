@@ -46,7 +46,13 @@ export type MQTT = {
   max_qos: number;
   max_levels: number;
   max_subs: number;
+  pub_per_sec: number;
+  pub_kib_per_sec: number;
+  payload_rules: PayloadRule[];
+  schema_mode: "off" | "log" | "enforce";
 };
+
+export type PayloadRule = { filter: string; max_kib: number; schema: string };
 export type WebSocket = { mode: Mode3; max_message_kib: number; per_second: number; crs: boolean };
 export type Sequence = { mode: Mode3; rules: string };
 export type Policy = { mode: Mode3; methods: string[]; content_types: string[]; max_body_kib: number };

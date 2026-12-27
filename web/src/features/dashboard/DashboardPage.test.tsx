@@ -24,6 +24,7 @@ const dash: Dashboard = {
   recent: [{ ...row, ID: 2, Blocked: false, Status: 200, Path: "/" }],
   blocked: [row],
   changes: [{ ID: 1, TS: "2026-11-24T09:00:00Z", Actor: "owner@example.com", Action: "POST /services" }],
+  mqtt: [{ service: "sensors", clients: 1200, in_per_sec: 42.4, out_per_sec: 0.5 }],
 };
 
 const notifications = { "GET /api/notifications": { unread: 0, blocks: [] } };
@@ -39,6 +40,9 @@ describe("dashboard page", () => {
     expect(screen.getByText("Varnish")).toBeInTheDocument();
     expect(screen.getByText("waf_blocked · 942100")).toBeInTheDocument();
     expect(screen.getByText("POST /services")).toBeInTheDocument();
+    expect(screen.getByText("sensors")).toBeInTheDocument();
+    expect(screen.getByText("1,200")).toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument();
     expect(screen.getByText("9001")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /requests per hour/i })).toBeInTheDocument();
     // Links into the app stay in it.
@@ -61,7 +65,7 @@ describe("dashboard page", () => {
   });
 
   it("says when there is nothing yet", async () => {
-    mockApi({ ...notifications, "GET /api/dashboard": { ...dash, countries: [], threats: [], services: [], recent: [], blocked: [], changes: [] } });
+    mockApi({ ...notifications, "GET /api/dashboard": { ...dash, countries: [], threats: [], services: [], recent: [], blocked: [], changes: [], mqtt: [] } });
     await renderRoute("/");
     expect(await screen.findByText("Nothing blocked yet")).toBeInTheDocument();
     expect(screen.getByText(/No requests yet/)).toBeInTheDocument();

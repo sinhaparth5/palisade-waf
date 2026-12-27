@@ -407,7 +407,7 @@ type LogFilter struct {
 	To          time.Time // ts <= To, if non-zero
 	AppName     string    // exact match, if non-empty
 	IP          string    // exact real_ip match, if non-empty
-	StatusClass string    // "" | "2xx" | "3xx" | "4xx" | "5xx" | "blocked" | "cache_error"
+	StatusClass string    // "" | "2xx" | "3xx" | "4xx" | "5xx" | "blocked" | "cache_error" | "mqtt"
 	Fingerprint string    // exact JA4 or HTTP/2 fingerprint (issue #401), if non-empty
 	Limit       int
 	Offset      int
@@ -451,6 +451,8 @@ func (f LogFilter) where() (string, []any) {
 		clause += " AND blocked = 1"
 	case "cache_error":
 		clause += " AND cache_status = 'ERROR'"
+	case "mqtt": // CONNECTs, refusals and violations of the MQTT proxy (issue #408)
+		clause += " AND proto LIKE 'MQTT%'"
 	}
 	return clause, args
 }

@@ -696,7 +696,7 @@ const (
 
 // APIListLogs pages request logs newest first. Query: app, ip, fp (a JA4
 // or HTTP/2 fingerprint), status
-// (2xx|3xx|4xx|5xx|blocked|cache_error), from/to (RFC 3339), limit, offset.
+// (2xx|3xx|4xx|5xx|blocked|cache_error|mqtt), from/to (RFC 3339), limit, offset.
 func (h *Handler) APIListLogs(c *echo.Context) error {
 	f := storage.LogFilter{
 		AppName:     c.QueryParam("app"),

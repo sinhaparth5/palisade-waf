@@ -22,6 +22,8 @@ export type Dashboard = {
   recent: LogRow[];
   blocked: LogRow[];
   changes: { ID: number; TS: string; Actor: string; Action: string }[];
+  // Live MQTT proxy figures (issue #408): services with connections or traffic in the last minute.
+  mqtt: { service: string; clients: number; in_per_sec: number; out_per_sec: number }[];
 };
 
 export const useDashboard = () => useQuery({ queryKey: ["dashboard"], queryFn: () => api<Dashboard>("/api/dashboard") });

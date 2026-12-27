@@ -79,7 +79,8 @@ func TestMigrateConfigInto(t *testing.T) {
 		t.Fatal(err)
 	}
 	mq := MQTT{Broker: "tls://broker:8883", Default: true, ConnectPerMin: 30, MaxPacketKiB: 256, KeepAliveMin: 10, KeepAliveMax: 600, MaxInflight: 50,
-		Identity: "cert", ClientIDs: "sensor-*", ACLOn: true, ACL: "allow pub devices/%c/#", RetainTopics: "devices/+/status", MaxQoS: 1, MaxLevels: 8, MaxSubs: 20}
+		Identity: "cert", ClientIDs: "sensor-*", ACLOn: true, ACL: "allow pub devices/%c/#", RetainTopics: "devices/+/status", MaxQoS: 1, MaxLevels: 8, MaxSubs: 20,
+		PubPerSec: 5, PubKiBPerSec: 64, PayloadRules: `[{"filter":"devices/+/t","max_kib":4,"schema":""}]`, SchemaMode: "log"}
 	if err := source.SetServiceMQTT(1, mq); err != nil {
 		t.Fatal(err)
 	}

@@ -157,6 +157,9 @@ func (m *mqttConn) logTopic(status int, blocked bool, action, topic string) {
 	if m.connect.Version != 0 {
 		proto = m.connect.Proto()
 		query = "client_id=" + url.QueryEscape(m.connect.ClientID)
+		if m.connect.Username != "" {
+			query += "&username=" + url.QueryEscape(m.connect.Username)
+		}
 	}
 	if topic != "" {
 		query += "&topic=" + url.QueryEscape(topic)
@@ -297,7 +300,11 @@ func (h *Handler) serveMQTT(ctx context.Context, c net.Conn) {
 	metrics.MQTTConnects.WithLabelValues(m.app).Inc()
 	active := metrics.MQTTConnections.WithLabelValues(m.app)
 	active.Inc()
-	defer active.Dec()
+	mqttStat(m.app, func(s *mqttServiceStats) { s.clients++ })
+	defer func() {
+		active.Dec()
+		mqttStat(m.app, func(s *mqttServiceStats) { s.clients-- })
+	}()
 	_ = c.SetDeadline(time.Time{})
 
 	p := &mqttPipe{m: m, client: c, broker: broker, version: m.connect.Version, maxInflight: cfg.MaxInflight, inflight: map[int]struct{}{},
@@ -394,6 +401,9 @@ func (p *mqttPipe) fromClient(in *bufio.Reader, maxPacket int) {
 		}
 		packets.Inc()
 		bytes.Add(float64(len(hdr.Raw) + len(body)))
+		if hdr.Type == mqtt.PUBLISH {
+			mqttPublished(p.m.app, true)
+		}
 	}
 }
 
@@ -446,5 +456,8 @@ func (p *mqttPipe) fromBroker() {
 		}
 		packets.Inc()
 		bytes.Add(float64(len(hdr.Raw) + hdr.Remaining))
+		if hdr.Type == mqtt.PUBLISH {
+			mqttPublished(p.m.app, false)
+		}
 	}
 }

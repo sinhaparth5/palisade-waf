@@ -218,6 +218,29 @@ function Main({ d }: { d: Dashboard }) {
         )}
       </Section>
 
+      {d.mqtt.length > 0 && (
+        <Section
+          title="MQTT devices"
+          action={
+            <Link to="/logs" search={{ status: "mqtt", mode: "history" }} className={more}>
+              View log
+            </Link>
+          }
+        >
+          <Table head={["Service", "Connected clients", "Messages in /s", "Messages out /s"]} empty="">
+            {d.mqtt.map((m) => (
+              <tr key={m.service} className="border-b border-line last:border-b-0">
+                <td className={cn(td, "font-mono")}>{m.service}</td>
+                <td className={cn(td, "tabular-nums")}>{m.clients.toLocaleString()}</td>
+                <td className={cn(td, "tabular-nums")}>{rate(m.in_per_sec)}</td>
+                <td className={cn(td, "tabular-nums")}>{rate(m.out_per_sec)}</td>
+              </tr>
+            ))}
+          </Table>
+          <p className="mt-2 text-[12px] text-slate-500">PUBLISH messages, averaged over the last minute. In is from devices to the broker.</p>
+        </Section>
+      )}
+
       <div className="grid grid-cols-1 gap-6 2xl:grid-cols-3">
         <Section
           title="Latest blocked requests"
@@ -454,6 +477,8 @@ function Source({ ip, country }: { ip: string; country: string }) {
     </span>
   );
 }
+
+const rate = (n: number) => (n >= 10 ? Math.round(n).toLocaleString() : n.toFixed(1));
 
 function Table({ head, empty, children }: { head: string[]; empty: string; children: ReactNode }) {
   return (

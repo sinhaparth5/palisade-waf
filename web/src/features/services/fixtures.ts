@@ -27,7 +27,7 @@ export const svc = (over: Partial<Service> = {}): Service => ({
   cookies: { enabled: false, exempt: [] },
   policy: { mode: "off", methods: [], content_types: [], max_body_kib: 0 },
   websocket: { mode: "off", max_message_kib: 64, per_second: 50, crs: false },
-  mqtt: { broker: "", default: false, connect_per_min: 60, max_packet_kib: 256, keepalive_min: 5, keepalive_max: 3600, max_inflight: 100, identity: "", client_ids: [], acl_on: false, acl: "", retain_topics: [], max_qos: 2, max_levels: 8, max_subs: 50 },
+  mqtt: { broker: "", default: false, connect_per_min: 60, max_packet_kib: 256, keepalive_min: 5, keepalive_max: 3600, max_inflight: 100, identity: "", client_ids: [], acl_on: false, acl: "", retain_topics: [], max_qos: 2, max_levels: 8, max_subs: 50, pub_per_sec: 0, pub_kib_per_sec: 0, payload_rules: [], schema_mode: "off" },
   sequence: { mode: "off", rules: "" },
   stuffing: { mode: "off", user_fields: [], fail_status: [401, 403], fail_location: "", user_limit: 5, service_limit: 100, window_mins: 10 },
   api_learn: false,

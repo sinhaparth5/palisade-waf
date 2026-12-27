@@ -461,6 +461,10 @@ var schemaMigrations = []struct{ table, columnDef string }{
 	{"service_mqtt", "max_qos INTEGER NOT NULL DEFAULT 2"},
 	{"service_mqtt", "max_levels INTEGER NOT NULL DEFAULT 0"},
 	{"service_mqtt", "max_subs INTEGER NOT NULL DEFAULT 0"},
+	{"service_mqtt", "pub_per_sec INTEGER NOT NULL DEFAULT 0"},
+	{"service_mqtt", "pub_kib_per_sec INTEGER NOT NULL DEFAULT 0"},
+	{"service_mqtt", "payload_rules TEXT NOT NULL DEFAULT ''"},
+	{"service_mqtt", "schema_mode TEXT NOT NULL DEFAULT 'off'"},
 }
 
 // removedMetaKeys are the settings of removed features: TypeSafe (#299) and

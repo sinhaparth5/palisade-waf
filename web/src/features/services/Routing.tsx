@@ -3,7 +3,7 @@ import { FormRow, labelMono } from "@/components/layout/Page";
 import { Num, Toggle, field, fieldError, help } from "@/features/rules/shared";
 import { cn } from "@/lib/utils";
 import { Choice, TabForm, code, num, saved, str } from "./form";
-import { lines, useSetService, type Backends, type Hosts, type MQTT, type RateLimit, type Service } from "./api";
+import { lines, useSetService, type Backends, type Hosts, type MQTT, type PayloadRule, type RateLimit, type Service } from "./api";
 
 // The routing tabs: rate limit, backends, extra hostnames and the MQTT broker.
 
@@ -156,7 +156,7 @@ export function MQTTTab({ s }: { s: Service }) {
       }
       pending={save.isPending}
       error={e}
-      fields={["broker", "connect_per_min", "max_packet_kib", "keepalive_min", "keepalive_max", "max_inflight", "identity", "client_ids", "acl", "retain_topics", "max_qos", "max_levels", "max_subs"]}
+      fields={["broker", "connect_per_min", "max_packet_kib", "keepalive_min", "keepalive_max", "max_inflight", "identity", "client_ids", "acl", "retain_topics", "max_qos", "max_levels", "max_subs", "pub_per_sec", "pub_kib_per_sec", "schema_mode", "payload_rules"]}
       onSubmit={(f) =>
         save.mutate(
           {
@@ -175,6 +175,10 @@ export function MQTTTab({ s }: { s: Service }) {
             max_qos: num(f, "max_qos"),
             max_levels: num(f, "max_levels"),
             max_subs: num(f, "max_subs"),
+            pub_per_sec: num(f, "pub_per_sec"),
+            pub_kib_per_sec: num(f, "pub_kib_per_sec"),
+            schema_mode: str(f, "schema_mode") as MQTT["schema_mode"],
+            payload_rules: payloadRules(f),
           },
           { onSuccess: saved },
         )
@@ -235,6 +239,75 @@ export function MQTTTab({ s }: { s: Service }) {
         <Num name="max_subs" label="Max subscriptions" value={m.max_subs} error={e} min={0} max={10000} />
       </div>
       <p className={cn(help, "leading-normal")}>A PUBLISH over the max QoS is refused; a SUBSCRIBE asking for more is granted the max. These limits apply with topic rules off too.</p>
+
+      <h3 className={cn(labelMono, "mt-2 text-ink")}>Messages</h3>
+      <div className="grid grid-cols-2 gap-3">
+        <Num name="pub_per_sec" label="PUBLISHes per second per client" value={m.pub_per_sec} error={e} min={0} max={100000} />
+        <Num name="pub_kib_per_sec" label="Payload KiB per second per client" value={m.pub_kib_per_sec} error={e} min={0} max={1048576} />
+      </div>
+      <p className={cn(help, "leading-normal")}>0 is no limit. Up to one second&apos;s worth may come at once; a PUBLISH over the rate is dropped, and MQTT 5 clients get Quota exceeded (0x97).</p>
+      <FormRow label="Payload rules" error={fieldError(e, "schema_mode")}>
+        <select name="schema_mode" defaultValue={m.schema_mode} className={field}>
+          <option value="off">Off</option>
+          <option value="log">Log: sizes are enforced, a payload failing its schema is only logged</option>
+          <option value="enforce">Enforce: drop payloads over the size or failing the schema</option>
+        </select>
+      </FormRow>
+      <PayloadRules rules={m.payload_rules} error={fieldError(e, "payload_rules")} />
     </TabForm>
+  );
+}
+
+// payloadRules reads the editor's rows; a row without a topic filter is dropped.
+function payloadRules(f: FormData): PayloadRule[] {
+  const schemas = f.getAll("rule_schema");
+  const sizes = f.getAll("rule_max_kib");
+  return f
+    .getAll("rule_filter")
+    .map((filter, i) => ({ filter: String(filter).trim(), max_kib: Number(sizes[i]) || 0, schema: String(schemas[i] ?? "").trim() }))
+    .filter((r) => r.filter);
+}
+
+function PayloadRules({ rules, error }: { rules: PayloadRule[]; error?: string }) {
+  const [rows, setRows] = useState(() => rules.map((r, i) => ({ ...r, key: i })));
+  const [next, setNext] = useState(rules.length);
+  const add = () => {
+    setRows([...rows, { filter: "", max_kib: 0, schema: "", key: next }]);
+    setNext(next + 1);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.map((r, i) => (
+        <fieldset key={r.key} className="flex flex-col gap-2 rounded-sm border border-edge p-3">
+          <legend className={cn(labelMono, "px-1")}>Rule {i + 1}</legend>
+          <div className="grid grid-cols-[1fr_auto_auto] items-end gap-3">
+            <FormRow label="Topic filter">
+              <input name="rule_filter" defaultValue={r.filter} placeholder="devices/%c/telemetry" autoComplete="off" spellCheck={false} className={mono} />
+            </FormRow>
+            <FormRow label="Max KiB">
+              <input name="rule_max_kib" type="number" min={0} defaultValue={r.max_kib || ""} placeholder="any" className={cn(field, "w-28")} />
+            </FormRow>
+            <button type="button" onClick={() => setRows(rows.filter((x) => x.key !== r.key))} className={cn(field, "w-auto cursor-pointer text-center hover:bg-surface")}>
+              Remove
+            </button>
+          </div>
+          <FormRow label="JSON Schema (optional)">
+            <textarea name="rule_schema" rows={3} spellCheck={false} defaultValue={r.schema} placeholder={'{"type": "object", "required": ["temp"]}'} className={mono} />
+          </FormRow>
+        </fieldset>
+      ))}
+      {error && (
+        <p role="alert" className="text-[13px] text-red-600">
+          {error}
+        </p>
+      )}
+      <button type="button" onClick={add} className={cn(field, "w-auto cursor-pointer self-start text-center hover:bg-surface")}>
+        Add payload rule
+      </button>
+      <p className={cn(help, "leading-normal")}>
+        The first rule whose filter matches a PUBLISH&apos;s topic applies (<span className="font-mono">%c</span> is the client id, <span className="font-mono">%u</span> the username); a topic no rule matches is not checked. A refused payload is
+        dropped, and MQTT 5 clients get Payload format invalid (0x99).
+      </p>
+    </div>
   );
 }
