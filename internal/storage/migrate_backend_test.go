@@ -2,6 +2,7 @@ package storage
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,10 @@ func TestMigrateConfigInto(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := source.SetServiceRequestPolicy(1, RequestPolicy{Mode: "enforce", Methods: []string{"GET", "POST"}, ContentTypes: []string{"application/json"}, MaxBodyKiB: 1024}); err != nil {
+		t.Fatal(err)
+	}
+	stuffing := Stuffing{Mode: "enforce", UserFields: []string{"email"}, FailStatus: []int{401, 403}, FailLocation: "/login?error", UserLimit: 5, ServiceLimit: 100, WindowMins: 10}
+	if err := source.SetServiceStuffing(1, stuffing); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := source.AddCSPScript(1, CSPScript{Origin: "https://cdn.example.com", Page: "/", FirstSeen: time.Now()}); err != nil {
@@ -169,6 +174,9 @@ func TestMigrateConfigInto(t *testing.T) {
 	}
 	if g, _ := target.ListServiceGraphQL(); g[1] != (ServiceGraphQL{Mode: "enforce", Path: "/graphql", MaxDepth: 10, Introspection: true}) {
 		t.Errorf("GraphQL guard not migrated: %+v", g[1])
+	}
+	if st, _ := target.ListServiceStuffing(); !reflect.DeepEqual(st[1], stuffing) {
+		t.Errorf("stuffing settings not migrated: %+v", st[1])
 	}
 	if u, _ := target.SSOUser("https://idp.example", "sub-1"); u == nil || u.Email != "sso@example.com" {
 		t.Errorf("SSO identity not migrated: %+v", u)

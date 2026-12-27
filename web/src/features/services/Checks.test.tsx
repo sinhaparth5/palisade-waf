@@ -1,11 +1,8 @@
-import { within } from "@testing-library/react";
 import { mockApi, pending, reply } from "@/test/api-mock";
 import { asRole } from "@/test/boot";
 import { renderRoute } from "@/test/render";
-import { base, openEdit, svc } from "./fixtures";
+import { base, form, openEdit, svc } from "./fixtures";
 
-type Scope = ReturnType<typeof within>;
-const form = (d: Scope, title: string) => within(d.getByRole("heading", { name: title }).closest("form")!);
 const spec = "openapi: 3.0.3\npaths:\n  /users: {}";
 
 describe("services: request and response checks", () => {

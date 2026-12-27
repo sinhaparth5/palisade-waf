@@ -111,6 +111,32 @@ func TestHeldPass(t *testing.T) {
 	}
 }
 
+// TestPassedSince: a pass counts only if it was solved at or after the time
+// given (issue #400); solve time is expiry minus the TTL.
+func TestPassedSince(t *testing.T) {
+	c := New("secret", 3600, 5)
+	solved := time.Now().Add(-10 * time.Minute)
+	r := cookieReq(c.buildCookieValue(solved.Unix()+3600, testIP, ""))
+	for _, tt := range []struct {
+		name  string
+		since time.Time
+		ip    string
+		want  bool
+	}{
+		{"flagged before the solve", solved.Add(-time.Minute), testIP, true},
+		{"flagged at the solve", solved, testIP, true},
+		{"flagged after the solve", solved.Add(time.Minute), testIP, false},
+		{"another client", solved.Add(-time.Minute), "198.51.100.8", false},
+	} {
+		if got := c.PassedSince(r, tt.ip, tt.since); got != tt.want {
+			t.Errorf("%s: PassedSince = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+	if c.PassedSince(httptest.NewRequest(http.MethodGet, "/", nil), testIP, solved) {
+		t.Error("no cookie passed")
+	}
+}
+
 // TestCookieBoundToClient pins issue #312: a solved cookie works only from
 // the client key it was issued to (the same IPv6 /64 is the same client),
 // and the pre-binding "expiry.sig" format is refused.

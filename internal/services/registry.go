@@ -235,9 +235,14 @@ func (r *Registry) Reload(db *storage.DB) error {
 	if err != nil {
 		return err
 	}
+	stuffing, err := db.ListServiceStuffing()
+	if err != nil {
+		return err
+	}
 	for i := range list {
 		list[i].Gate = gates[list[i].ID]
 		list[i].Policy = policies[list[i].ID]
+		list[i].Stuffing = stuffing[list[i].ID]
 		list[i].BackendCA = backendCAs[list[i].ID]
 	}
 	cspPolicies, err := db.ListServiceCSP()

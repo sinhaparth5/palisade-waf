@@ -136,6 +136,7 @@ export function badges(s: Service): [string, string][] {
   add(s.bot.breach_action, `Leaked passwords: ${s.bot.breach_action}`, "bg-success");
   add(Object.keys(s.bot.ai).length, "AI crawlers: custom", "bg-warning");
   add(s.bot.login_paths.length, "Login protected", "bg-success");
+  mode(s.stuffing.mode, "Failed logins");
   add(s.uploads.large_js, "Large JS uploads", "bg-warning");
   mode(s.schema.mode, "Schema");
   mode(s.openapi_mode, "OpenAPI");

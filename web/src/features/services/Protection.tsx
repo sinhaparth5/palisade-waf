@@ -1,9 +1,9 @@
 import { FormRow } from "@/components/layout/Page";
-import { Toggle, field, fieldError, help } from "@/features/rules/shared";
+import { Num, Toggle, field, fieldError, help } from "@/features/rules/shared";
 import { boot } from "@/lib/boot";
 import { cn } from "@/lib/utils";
 import { Choice, TabForm, code, num, saved, str } from "./form";
-import { lines, useSetService, type Bot, type Gate, type Service, type Uploads } from "./api";
+import { lines, useSetService, type Bot, type Gate, type Mode3, type Service, type Stuffing, type Uploads } from "./api";
 
 // The Bot, Availability and Uploads tabs.
 
@@ -22,6 +22,75 @@ const aiCategories = [
 const sub = "border-t border-line pt-4 text-[13px] font-semibold text-ink";
 
 export function BotTab({ s }: { s: Service }) {
+  return (
+    <>
+      <BotForm s={s} />
+      <StuffingForm key={JSON.stringify(s.stuffing)} s={s} />
+    </>
+  );
+}
+
+function StuffingForm({ s }: { s: Service }) {
+  const save = useSetService<Stuffing>(s.id, "stuffing");
+  const e = save.error;
+  const st = s.stuffing;
+  const words = (f: FormData, k: string) => str(f, k).split(/[\s,]+/).filter(Boolean);
+  return (
+    <TabForm
+      title="Failed logins across IPs"
+      intro={
+        <>
+          Counts failed logins to the login paths above per username and across the service, whatever IP they come from, so credential stuffing spread over many addresses still shows. Palisade reads the username from Basic auth or the
+          body, and decides a login failed from the backend&apos;s answer. Over a limit, enforce makes every client trying that username (or, over the service limit, every login) solve the bot challenge again; a pass from before the
+          limit was reached no longer counts. Without bot protection in {settings} it is only logged. Usernames are kept as hashes in memory, never in the log. Logged as <code className={code}>credential_stuffing</code>.
+        </>
+      }
+      pending={save.isPending}
+      error={e}
+      fields={["mode", "user_fields", "fail_status", "fail_location", "user_limit", "service_limit", "window_mins"]}
+      onSubmit={(f) =>
+        save.mutate(
+          {
+            mode: str(f, "mode") as Mode3,
+            user_fields: words(f, "user_fields"),
+            fail_status: words(f, "fail_status").map(Number),
+            fail_location: str(f, "fail_location"),
+            user_limit: num(f, "user_limit"),
+            service_limit: num(f, "service_limit"),
+            window_mins: num(f, "window_mins"),
+          },
+          { onSuccess: saved },
+        )
+      }
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormRow label="Username field names" error={fieldError(e, "user_fields")} help="Empty = username, user, email, login.">
+          <input name="user_fields" defaultValue={st.user_fields.join(" ")} autoComplete="off" placeholder="email" className={cn(field, "font-mono")} />
+        </FormRow>
+        <FormRow label="Failure statuses" error={fieldError(e, "fail_status")} help="The backend's answer to a failed login.">
+          <input name="fail_status" defaultValue={st.fail_status.join(" ")} autoComplete="off" placeholder="401 403" className={cn(field, "font-mono")} />
+        </FormRow>
+      </div>
+      <FormRow label="Failure redirect contains" error={fieldError(e, "fail_location")} help="For a form that redirects back on failure. Empty = statuses only.">
+        <input name="fail_location" defaultValue={st.fail_location} autoComplete="off" placeholder="/login?error" className={cn(field, "font-mono")} />
+      </FormRow>
+      <div className="grid grid-cols-3 gap-3">
+        <Num name="user_limit" label="Per username" value={st.user_limit} error={e} min={0} max={10000} />
+        <Num name="service_limit" label="Per service" value={st.service_limit} error={e} min={0} max={1000000} />
+        <Num name="window_mins" label="Window (minutes)" value={st.window_mins} error={e} min={1} max={1440} />
+      </div>
+      <FormRow label="Mode" error={fieldError(e, "mode")}>
+        <select name="mode" defaultValue={st.mode} className={field}>
+          <option value="off">Off</option>
+          <option value="log">Log only</option>
+          <option value="enforce">Enforce: challenge again over a limit</option>
+        </select>
+      </FormRow>
+    </TabForm>
+  );
+}
+
+function BotForm({ s }: { s: Service }) {
   const save = useSetService<Bot>(s.id, "bot");
   const e = save.error;
   const b = s.bot;

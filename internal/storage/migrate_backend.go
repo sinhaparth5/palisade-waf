@@ -49,6 +49,7 @@ var configSteps = []configStep{
 	{"csp_scripts", migrateCSPScriptsTable},
 	{"service_cookie_policy", migrateServiceCookiePolicyTable},
 	{"service_request_policy", migrateServiceRequestPolicyTable},
+	{"service_stuffing", migrateServiceStuffingTable},
 	{"csp_approved", migrateCSPApprovedTable},
 	{"service_csp_enforce", migrateCSPEnforceTable},
 	{"ip_rules", migrateIPRulesTable},

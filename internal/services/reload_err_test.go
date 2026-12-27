@@ -15,7 +15,7 @@ import (
 func TestReloadKeepsRoutingOnError(t *testing.T) {
 	for _, table := range []string{
 		"services", "meta", "service_mtls", "service_jwt", "service_rate_rules", "service_gate",
-		"service_request_policy", "service_csp", "csp_approved", "service_csp_enforce", "service_cookie_policy",
+		"service_request_policy", "service_stuffing", "service_csp", "csp_approved", "service_csp_enforce", "service_cookie_policy",
 	} {
 		t.Run(table, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "test.db")
