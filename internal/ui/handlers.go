@@ -341,6 +341,8 @@ func (h *Handler) Register(e *echo.Echo) {
 	g.GET("/api/services", h.ListServices)
 	g.GET("/api/services/cache-stats", h.CacheStats)
 	g.GET("/api/services/:id/openapi", h.ServiceOpenAPIJSON)
+	g.GET("/api/services/:id/endpoints", h.ServiceEndpointsJSON)
+	g.GET("/api/services/:id/endpoints/openapi", h.ServiceEndpointsOpenAPI)
 	g.GET("/api/certificates", h.ListCertificates)
 	g.GET("/api/waf-rules", h.ListWAFRules)
 	g.GET("/api/threat-intel", h.ListThreatIntel)
@@ -402,6 +404,8 @@ func (h *Handler) Register(e *echo.Echo) {
 		g.PUT("/api/services/:id/cookies", h.SetServiceCookiesJSON),
 		g.PUT("/api/services/:id/policy", h.SetServicePolicyJSON),
 		g.PUT("/api/services/:id/stuffing", h.SetServiceStuffingJSON),
+		g.PUT("/api/services/:id/api-learn", h.SetServiceAPILearnJSON),
+		g.DELETE("/api/services/:id/endpoints", h.ClearServiceEndpointsJSON),
 		g.PUT("/api/services/:id/responses", h.SetServiceResponsesJSON),
 		g.PUT("/api/services/:id/cache", h.SetServiceCacheJSON),
 		g.POST("/api/services/:id/purge", h.PurgeServiceCacheJSON),

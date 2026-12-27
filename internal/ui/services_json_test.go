@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"palisade/internal/security/waf"
 	"palisade/internal/storage"
 )
 
@@ -369,4 +370,55 @@ func many(n int, format string) []string {
 		out[i] = fmt.Sprintf(format, i)
 	}
 	return out
+}
+
+// TestServiceEndpoints: endpoint discovery's switch, list, draft and clear
+// (issue #398).
+func TestServiceEndpoints(t *testing.T) {
+	env := newAdminEnv(t)
+	id := env.seedService("api", "api.example.com").ID
+	svc := "/admin/api/services/" + itoa(id)
+	if rec := env.doJSON(env.session, http.MethodPut, svc+"/api-learn", map[string]bool{"enabled": true}, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("switch on: %d %s", rec.Code, rec.Body)
+	}
+	if !env.services(t, env.session)[0].APILearn {
+		t.Error("api_learn not on")
+	}
+	old := time.Now().AddDate(0, 0, -30)
+	if _, err := env.db.RecordAPIEndpoints([]storage.APIEndpoint{
+		{ServiceID: id, Method: "GET", Path: "/users/{id}", FirstSeen: old, LastSeen: old, Hits: 3},
+		{ServiceID: id, Method: "POST", Path: "/users", ContentTypes: []string{"application/json"}, FirstSeen: time.Now(), LastSeen: time.Now(), Hits: 1},
+	}, 10); err != nil {
+		t.Fatal(err)
+	}
+	viewer := env.sessionAs(storage.RoleViewer)
+	var got struct {
+		Endpoints []endpointJSON `json:"endpoints"`
+	}
+	if rec := env.doJSON(viewer, http.MethodGet, svc+"/endpoints", nil, &got); rec.Code != http.StatusOK || len(got.Endpoints) != 2 {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body)
+	}
+	if e := got.Endpoints; e[0].Path != "/users" || !e[0].New || e[1].New || e[1].Hits != 3 || e[0].ContentTypes[0] != "application/json" {
+		t.Errorf("endpoints = %+v", e)
+	}
+	rec := env.doJSON(viewer, http.MethodGet, svc+"/endpoints/openapi", nil, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("draft: %d %v", rec.Code, rec.Header())
+	}
+	if err := waf.ValidateOpenAPI(rec.Body.String()); err != nil {
+		t.Errorf("draft does not load: %v", err)
+	}
+	if rec := env.doJSON(viewer, http.MethodDelete, svc+"/endpoints", nil, nil); rec.Code != http.StatusForbidden {
+		t.Errorf("viewer clear: %d", rec.Code)
+	}
+	if rec := env.doJSON(env.session, http.MethodDelete, svc+"/endpoints", nil, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("clear: %d", rec.Code)
+	}
+	if eps, _ := env.db.ListAPIEndpoints(id); len(eps) != 0 {
+		t.Errorf("after clear %v", eps)
+	}
+	env.doJSON(env.session, http.MethodPut, svc+"/api-learn", map[string]bool{"enabled": false}, nil)
+	if env.services(t, env.session)[0].APILearn {
+		t.Error("api_learn not off")
+	}
 }

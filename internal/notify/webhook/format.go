@@ -13,14 +13,21 @@ import (
 // source and Path the page that loaded it; it is not a request.
 const ActionNewScript = "csp_new_script"
 
+// ActionNewEndpoint marks the alert for an API endpoint a service learned
+// for the first time (issue #398). Method and Path carry the endpoint.
+const ActionNewEndpoint = "api_new_endpoint"
+
 // eventCategory classifies entry the same way shouldSend filters on it:
 // "blocked", "challenged" (prefix match — issue #16's adaptive enforcement
 // also logs as "bot_challenge:adaptive"), or "proxied" otherwise. Shared by
 // the event filter and the Slack/Discord formatters so the two never
 // classify the same entry differently.
 func eventCategory(entry storage.RequestLog) string {
-	if entry.Action == ActionNewScript {
+	switch entry.Action {
+	case ActionNewScript:
 		return "scripts"
+	case ActionNewEndpoint:
+		return "endpoints"
 	}
 	if entry.Blocked {
 		return "blocked"
@@ -41,6 +48,8 @@ func categoryTitle(category string) string {
 		return "Bot challenge issued"
 	case "scripts":
 		return "New script source"
+	case "endpoints":
+		return "New API endpoint"
 	default:
 		return "Request proxied"
 	}
@@ -54,7 +63,7 @@ func slackColor(category string) string {
 	switch category {
 	case "blocked":
 		return "#dc2626"
-	case "challenged", "scripts":
+	case "challenged", "scripts", "endpoints":
 		return "#d97706"
 	default:
 		return "#16a34a"
@@ -65,7 +74,7 @@ func discordColor(category string) int {
 	switch category {
 	case "blocked":
 		return 0xdc2626
-	case "challenged", "scripts":
+	case "challenged", "scripts", "endpoints":
 		return 0xd97706
 	default:
 		return 0x16a34a
@@ -90,11 +99,14 @@ func buildSlackPayload(entry storage.RequestLog) ([]byte, error) {
 		{"type": "mrkdwn", "text": fmt.Sprintf("*Status*\n%d", entry.Status)},
 		{"type": "mrkdwn", "text": fmt.Sprintf("*Action*\n%s", orDash(entry.Action))},
 	}
-	if category == "scripts" {
+	switch category {
+	case "scripts":
 		fields = []map[string]any{
 			{"type": "mrkdwn", "text": fmt.Sprintf("*Source*\n%s", orDash(entry.Host))},
 			{"type": "mrkdwn", "text": fmt.Sprintf("*Page*\n%s", orDash(entry.Path))},
 		}
+	case "endpoints":
+		fields = []map[string]any{{"type": "mrkdwn", "text": fmt.Sprintf("*Endpoint*\n%s %s", entry.Method, entry.Path)}}
 	}
 	if entry.AppName != "" {
 		fields = append(fields, map[string]any{"type": "mrkdwn", "text": fmt.Sprintf("*Service*\n%s", entry.AppName)})
@@ -139,11 +151,14 @@ func buildDiscordPayload(entry storage.RequestLog) ([]byte, error) {
 		{"name": "Status", "value": fmt.Sprintf("%d", entry.Status), "inline": true},
 		{"name": "Action", "value": orDash(entry.Action), "inline": true},
 	}
-	if category == "scripts" {
+	switch category {
+	case "scripts":
 		fields = []map[string]any{
 			{"name": "Source", "value": orDash(entry.Host), "inline": true},
 			{"name": "Page", "value": orDash(entry.Path), "inline": true},
 		}
+	case "endpoints":
+		fields = []map[string]any{{"name": "Endpoint", "value": entry.Method + " " + entry.Path, "inline": true}}
 	}
 	if entry.AppName != "" {
 		fields = append(fields, map[string]any{"name": "Service", "value": entry.AppName, "inline": true})

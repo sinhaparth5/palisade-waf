@@ -46,6 +46,7 @@ type DB struct {
 	autobanFn     func(RequestLog)
 	threatScoreFn func(RequestLog)
 	accessLogFn   func(RequestLog)
+	endpointFn    func(RequestLog)
 	secretGCM     cipher.AEAD // non-nil = secrets-at-rest encryption active (see secretenc.go)
 	bg            sync.WaitGroup
 }
@@ -82,6 +83,13 @@ func (db *DB) SetBroadcastFn(fn func(RequestLog)) {
 // writer without coupling storage to the accesslog package.
 func (db *DB) SetAccessLogFn(fn func(RequestLog)) {
 	db.accessLogFn = fn
+}
+
+// SetEndpointFn registers a callback invoked (from the log worker
+// goroutine) for every queued entry of a service learning endpoints (issue
+// #398), before and regardless of the DB insert.
+func (db *DB) SetEndpointFn(fn func(RequestLog)) {
+	db.endpointFn = fn
 }
 
 // SetThreatScoreFn registers a callback invoked (from the log worker
@@ -128,6 +136,12 @@ type RequestLog struct {
 	// Exempt marks a trusted IP, open path or verified crawler, whose
 	// response status must not count against it (issue #193). Not stored.
 	Exempt bool `json:"-"`
+	// ServiceID, APIPath (service prefix stripped) and ContentType feed
+	// endpoint discovery (issue #398). Set only for a proxied request of a
+	// service learning endpoints. Not stored.
+	ServiceID   int    `json:"-"`
+	APIPath     string `json:"-"`
+	ContentType string `json:"-"`
 }
 
 // Open opens the SQLite store at path, creating and migrating it as needed.
@@ -167,6 +181,9 @@ func (db *DB) runLogWorker() {
 		}
 		if db.accessLogFn != nil {
 			db.accessLogFn(entry)
+		}
+		if db.endpointFn != nil && entry.ServiceID != 0 {
+			db.endpointFn(entry)
 		}
 		select {
 		case db.writeQueue <- entry:

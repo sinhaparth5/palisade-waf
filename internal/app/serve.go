@@ -28,6 +28,7 @@ import (
 	"palisade/internal/notify/webhook"
 	"palisade/internal/proxy"
 	"palisade/internal/security/adaptive"
+	"palisade/internal/security/apidisc"
 	"palisade/internal/security/asn"
 	"palisade/internal/security/autoban"
 	"palisade/internal/security/blocklist"
@@ -306,6 +307,17 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 		scorer.ReloadGeoRules(rules)
 	}
 	db.SetThreatScoreFn(scorer.Record)
+
+	// Endpoint discovery (issue #398): counted on the log worker, written
+	// every 30s. Stopped (with a last flush) before the DB closes.
+	learner := apidisc.New(db, func(a storage.APIEndpoint) {
+		webhookPusher.Push(storage.RequestLog{Timestamp: time.Now(), AppName: a.AppName, Method: a.Method, Path: a.Path, Action: webhook.ActionNewEndpoint})
+	})
+	db.SetEndpointFn(learner.Observe)
+	learnCtx, stopLearn := context.WithCancel(context.Background())
+	learnDone := make(chan struct{})
+	go func() { learner.Run(learnCtx); close(learnDone) }()
+	defer func() { stopLearn(); <-learnDone }()
 
 	// Threat-score-driven adaptive enforcement (issue #16), off by default.
 	adaptivePolicy := adaptive.New(db)

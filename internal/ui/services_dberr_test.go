@@ -27,6 +27,8 @@ var serviceTabRoutes = []struct {
 	{http.MethodPut, "/cookies", svcCookies{Enabled: true}},
 	{http.MethodPut, "/policy", svcPolicy{Mode: "off"}},
 	{http.MethodPut, "/stuffing", svcStuffing{Mode: "off"}},
+	{http.MethodPut, "/api-learn", map[string]bool{"enabled": true}},
+	{http.MethodDelete, "/endpoints", nil},
 	{http.MethodPut, "/responses", map[string]string{"mode": "log"}},
 	{http.MethodPut, "/cache", map[string]any{"enabled": true, "compress": true}},
 	{http.MethodPut, "/tls", map[string]string{"mode": "none"}},

@@ -307,7 +307,7 @@ type emailView struct {
 	TokenSet bool   `json:"token_set"`
 }
 
-var webhookEvents = []string{"blocked", "challenged", "scripts"}
+var webhookEvents = []string{"blocked", "challenged", "scripts", "endpoints"}
 
 // Alerts returns the webhook and email settings (owner only).
 func (h *Handler) Alerts(c *echo.Context) error {

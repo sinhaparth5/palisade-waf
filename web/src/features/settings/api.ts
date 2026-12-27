@@ -102,7 +102,7 @@ export const useSetProtection = <V,>(path: "bot" | "rate-limit" | "trusted-ips" 
   useWrite("protection", (v: V) => api<null>(`/api/settings/${path}`, json("PUT", v)));
 
 // Owner only: GET {admin}/api/settings/alerts. The email token is write-only.
-export type WebhookEvent = "blocked" | "challenged" | "scripts";
+export type WebhookEvent = "blocked" | "challenged" | "scripts" | "endpoints";
 export type Webhook = { enabled: boolean; url: string; secret: string; events: WebhookEvent[]; destination_type: "generic" | "slack" | "discord" };
 export type Email = { enabled: boolean; sender: string; to: string; token_set: boolean };
 export type Alerts = { webhook: Webhook; email: Email };

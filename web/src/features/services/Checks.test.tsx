@@ -58,6 +58,40 @@ describe("services: request and response checks", () => {
     );
   });
 
+  it("learns endpoints: switch, list, draft download and clear", async () => {
+    const ep = { method: "GET", path: "/users/{id}", content_types: [], first_seen: "2026-01-01T00:00:00Z", last_seen: "2026-01-02T00:00:00Z", hits: 1234, new: true };
+    const api = mockApi({
+      ...base([svc()]),
+      "GET /api/services/1/openapi": { mode: "off", spec: "" },
+      "GET /api/services/1/endpoints": { endpoints: [ep], max: 500 },
+      "PUT /api/services/1/api-learn": reply(204),
+      "DELETE /api/services/1/endpoints": reply(204),
+    });
+    const { user } = await renderRoute("/services");
+    const d = await openEdit(user);
+    await user.click(d.getByRole("tab", { name: "Requests" }));
+    const f = form(d, "Endpoint discovery");
+    expect(await f.findByText(/GET \/users\/\{id\}/)).toBeInTheDocument();
+    expect(f.getByText("new")).toBeInTheDocument();
+    expect(f.getByText(/1,234 hits/)).toBeInTheDocument();
+    expect(f.getByRole("link", { name: "Download OpenAPI draft" })).toHaveAttribute("href", "/admin/api/services/1/endpoints/openapi");
+    await user.selectOptions(f.getByLabelText("Learn endpoints"), "on");
+    await user.click(f.getByRole("button", { name: /Save/ }));
+    await vi.waitFor(() => expect(api.calls("PUT /api/services/1/api-learn")[0]?.json).toEqual({ enabled: true }));
+    await user.click(f.getByRole("button", { name: "Clear learned endpoints" }));
+    await vi.waitFor(() => expect(api.calls("DELETE /api/services/1/endpoints")).toHaveLength(1));
+  });
+
+  it("says when the learned endpoints can't be read, and hides clear from viewers", async () => {
+    asRole("viewer");
+    mockApi({ ...base([svc()]), "GET /api/services/1/openapi": { mode: "off", spec: "" }, "GET /api/services/1/endpoints": reply(500, {}) });
+    const { user } = await renderRoute("/services");
+    const d = await openEdit(user, "blog");
+    await user.click(d.getByRole("tab", { name: "Requests" }));
+    expect(await d.findByText("Couldn't load the learned endpoints.")).toHaveAttribute("role", "alert");
+    expect(d.queryByRole("button", { name: "Clear learned endpoints" })).toBeNull();
+  });
+
   it("saves the MCP guard, and says when the spec can't be read", async () => {
     const api = mockApi({ ...base([svc()]), "GET /api/services/1/openapi": reply(500, {}), "PUT /api/services/1/mcp": reply(204) });
     const { user } = await renderRoute("/services");
