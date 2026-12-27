@@ -304,6 +304,16 @@ func TestProxyDBFlagRejectsMissingOrInvalid(t *testing.T) {
 	}
 }
 
+func TestSyslogFlagRejectsBadTarget(t *testing.T) {
+	dir := t.TempDir()
+	err := serve(context.Background(), []string{
+		"--db", filepath.Join(dir, "waf.db"), "--certs", dir, "--listen", "127.0.0.1:0", "--syslog", "http://siem.example",
+	}, "test", Assets{})
+	if err == nil || !strings.Contains(err.Error(), "--syslog") {
+		t.Fatalf("bad --syslog: %v", err)
+	}
+}
+
 func TestCheckWritable(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes anywhere")

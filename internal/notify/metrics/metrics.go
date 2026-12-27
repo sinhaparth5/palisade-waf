@@ -228,3 +228,10 @@ func ObserveStage(stage string, d time.Duration) {
 func Handler() http.Handler {
 	return promhttp.Handler()
 }
+
+// SyslogDropped counts security events that never reached the syslog
+// collector: queue full, collector unreachable or a failed write (issue #402).
+var SyslogDropped = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "palisade_syslog_dropped_total",
+	Help: "Syslog messages dropped: send queue full, collector unreachable or write failed.",
+})
