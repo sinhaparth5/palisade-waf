@@ -25,6 +25,7 @@ import (
 	"palisade/internal/notify/accesslog"
 	"palisade/internal/notify/mailer"
 	"palisade/internal/notify/metrics"
+	"palisade/internal/notify/syslog"
 	"palisade/internal/notify/webhook"
 	"palisade/internal/proxy"
 	"palisade/internal/security/adaptive"
@@ -89,6 +90,9 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 	accessLogPath := fs.String("access-log", "", "nginx-style access log file path, - for stdout without rotation (empty = disabled)")
 	accessLogMaxSizeMB := fs.Int("access-log-max-size-mb", 100, "rotate access log after this many MB")
 	accessLogMaxBackups := fs.Int("access-log-max-backups", 5, "number of rotated access log files to keep")
+	syslogTarget := fs.String("syslog", "", "send blocked and challenged requests to a SIEM as RFC 5424 syslog: udp://host:514, tcp://host:514 or tcp+tls://host:6514 (empty = off)")
+	syslogOCSF := fs.Bool("syslog-ocsf", false, "syslog message body as an OCSF HTTP Activity event instead of the webhook JSON")
+	syslogAll := fs.Bool("syslog-all", false, "send every request to --syslog, not only blocked, challenged and flagged ones")
 	dbKeyFile := fs.String("db-key-file", "", "key file for AES-256-GCM encryption of stored secrets at rest (empty = plaintext)")
 	demo := fs.String("demo", "", "public demo: email:password of a shared read-only viewer account, created or reset at startup and shown on the login page (empty = off)")
 	if err := fs.Parse(args); err != nil {
@@ -165,6 +169,16 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 		defer proxyDB.Close()
 		log.Printf("threatscore: loaded IP2Proxy DB from %s (PX%s)", *proxyDBPath, proxyDB.PackageVersion())
 	}
+	// SIEM over syslog (issue #402), started before the store so its Close
+	// runs after db.Close has drained the log worker into it.
+	var syslogSender *syslog.Sender
+	if *syslogTarget != "" {
+		var syslogErr error
+		if syslogSender, syslogErr = syslog.New(*syslogTarget, *syslogOCSF, *syslogAll); syslogErr != nil {
+			return fmt.Errorf("--syslog: %w", syslogErr)
+		}
+		defer syslogSender.Close()
+	}
 	if _, err := os.Stat(cfg.TLS.CacheDir); err == nil {
 		if err := checkWritable(cfg.TLS.CacheDir); err != nil {
 			return err
@@ -175,6 +189,9 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 		return fmt.Errorf("db: %w", err)
 	}
 	defer db.Close()
+	if syslogSender != nil {
+		db.SetSyslogFn(syslogSender.Push)
+	}
 
 	// Must happen before anything reads secret config (the challenge secret,
 	// TOTP secrets, email/webhook credentials) — EnableSecretEncryption

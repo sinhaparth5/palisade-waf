@@ -19,6 +19,7 @@ rather than growing this file forever.
 - (#400) Detect credential stuffing spread across many IPs by tracking failed logins per username
 - (#398) Learn API endpoints from traffic and export them as an OpenAPI draft
 - (#401) HTTP/2 fingerprint (Akamai format) next to JA4
+- (#402) Send security events to a SIEM over syslog (RFC 5424, optional OCSF)
 
 ## [3.6.1] - 2026-12-27
 

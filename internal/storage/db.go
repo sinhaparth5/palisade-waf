@@ -46,6 +46,7 @@ type DB struct {
 	autobanFn     func(RequestLog)
 	threatScoreFn func(RequestLog)
 	accessLogFn   func(RequestLog)
+	syslogFn      func(RequestLog)
 	endpointFn    func(RequestLog)
 	secretGCM     cipher.AEAD // non-nil = secrets-at-rest encryption active (see secretenc.go)
 	bg            sync.WaitGroup
@@ -83,6 +84,13 @@ func (db *DB) SetBroadcastFn(fn func(RequestLog)) {
 // writer without coupling storage to the accesslog package.
 func (db *DB) SetAccessLogFn(fn func(RequestLog)) {
 	db.accessLogFn = fn
+}
+
+// SetSyslogFn registers a callback invoked (from the log worker goroutine)
+// for every queued entry, before and regardless of the DB insert, to feed
+// the syslog sender (issue #402).
+func (db *DB) SetSyslogFn(fn func(RequestLog)) {
+	db.syslogFn = fn
 }
 
 // SetEndpointFn registers a callback invoked (from the log worker
@@ -182,6 +190,9 @@ func (db *DB) runLogWorker() {
 		}
 		if db.accessLogFn != nil {
 			db.accessLogFn(entry)
+		}
+		if db.syslogFn != nil {
+			db.syslogFn(entry)
 		}
 		if db.endpointFn != nil && entry.ServiceID != 0 {
 			db.endpointFn(entry)

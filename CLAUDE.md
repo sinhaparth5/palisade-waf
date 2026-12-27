@@ -53,6 +53,7 @@ make tag VERSION=v1.0.0  # roll CHANGELOG, commit, tag, push -> release workflow
 --max-conns-per-ip 256 (concurrent TCP conns per client; 0 = off)
 --clamd tcp://host:port | unix:///path (upload malware scan; empty = off)
 --docker-discovery unix:///var/run/docker.sock | tcp://socket-proxy:2375 (services from container labels; empty = off)
+--syslog udp://host:514 | tcp://host:514 | tcp+tls://host:6514 (SIEM; --syslog-ocsf, --syslog-all; empty = off)
 --demo email:password (public demo: shared viewer, created/reset at startup, shown on login)
 ```
 
@@ -185,6 +186,7 @@ make tag VERSION=v1.0.0  # roll CHANGELOG, commit, tag, push -> release workflow
 - Webhooks (`notify/webhook`): `generic`/`slack`/`discord` payloads; `generic` must stay byte-identical. Category logic is shared by `shouldSend` and formatting.
 - Daily email (`notify/mailer`): Cloudflare Email Service only (endpoint and sender hardcoded); the token is never echoed back by the UI.
 - Access log (`notify/accesslog`): nginx combined, in-house rotation. Close it after the DB drains (defer order in `serve`).
+- Syslog (`notify/syslog`, `--syslog`, issue #402): RFC 5424, one message per blocked or flagged entry (`Blocked` or any `Action`; every entry with `--syslog-all`), fed from the log worker before the DB insert. UDP is one datagram per message; TCP and TCP+TLS (system roots, TLS 1.2+) use octet counting. Body is the generic webhook JSON (`json:"-"` fields stay out) or, with `--syslog-ocsf`, an OCSF 1.3 HTTP Activity event. One goroutine, queue 1000, dial through `egress.Dialer`; a full queue, an unreachable collector (redialed at most every 5s) or a failed write drops the message and counts it in `palisade_syslog_dropped_total`. Started before the store so its Close flushes after the DB drains.
 
 ## Layout
 
