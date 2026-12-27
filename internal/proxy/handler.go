@@ -36,6 +36,7 @@ import (
 	ja4pkg "palisade/internal/security/ja4"
 	"palisade/internal/security/jwtauth"
 	"palisade/internal/security/ratelimit"
+	"palisade/internal/security/sequence"
 	"palisade/internal/security/stuffing"
 	"palisade/internal/security/threatscore"
 	"palisade/internal/security/waf"
@@ -78,8 +79,9 @@ type Handler struct {
 	trustedProxies []*net.IPNet
 	breach         *breach.Checker
 	stuffing       *stuffing.Tracker
-	clamd          *clamav.Scanner // nil = no --clamd, uploads never scanned
-	gates          gates           // maintenance and waiting room state (issue #198)
+	sequence       *sequence.Tracker // request order per client (issue #404), outside the registry so Reload keeps it
+	clamd          *clamav.Scanner   // nil = no --clamd, uploads never scanned
+	gates          gates             // maintenance and waiting room state (issue #198)
 }
 
 // ReloadWAF swaps in a freshly built default engine plus any per-service
@@ -209,6 +211,7 @@ func NewHandler(registry *services.Registry, engine *waf.Engine, wafByService ma
 		trustedProxies: ParseTrustedProxyCIDRs(trustedProxyCIDRs),
 		breach:         breach.New(""),
 		stuffing:       stuffing.New(),
+		sequence:       sequence.New(time.Now()),
 	}
 }
 
@@ -578,6 +581,31 @@ func (h *Handler) Handle(c *echo.Context) error {
 		}
 	}
 
+	// 4.85 Sequence rules (issue #404): a request the service lists needs an
+	// earlier one from the same client, which is recorded after a 2xx/3xx
+	// answer below. Trusted IPs and open paths skip it.
+	var seqRules []sequence.Rule
+	var seqClient, seqPath string
+	seqFailed := false
+	if app != nil && !open && app.Sequence.Mode != "" {
+		seqRules = h.registry.Sequence(app.Name)
+	}
+	if seqRules != nil {
+		seqPath = r.URL.Path
+		if app.Prefix != "" && services.PrefixMatch(seqPath, app.Prefix) {
+			seqPath = services.StripPrefix(seqPath, app.Prefix)
+		}
+		seqClient = sequenceClient(jwtSub, visitorID, rlKey)
+		if h.sequence.Check(app.ID, seqRules, seqClient, r.Method, seqPath, time.Now()) != nil {
+			if app.Sequence.Mode == "enforce" {
+				mark("sequence")
+				h.logBlocked(r, appName, clientIP, country, http.StatusForbidden, 0, "sequence_violation", time.Since(start), meta)
+				return deny(c, http.StatusForbidden, "sequence_violation", reqID, map[string]any{"error": "request out of order"})
+			}
+			seqFailed = true
+		}
+	}
+
 	// 4.9 Request policy (issue #282): methods, Content-Types and body size
 	// the service accepts, before the WAF spends time on the body. Trusted
 	// IPs skip it like the WAF.
@@ -719,6 +747,11 @@ func (h *Handler) Handle(c *echo.Context) error {
 			mark("malware")
 		}
 	}
+	if seqFailed && result.Action == "" {
+		hit := *result
+		hit.Action = "sequence_violation:log"
+		result = &hit
+	}
 	if policyFailed && result.Action == "" {
 		hit := *result
 		hit.Action = "policy_violation:log"
@@ -803,6 +836,9 @@ func (h *Handler) Handle(c *echo.Context) error {
 	}
 	rp.ServeHTTP(rw, out)
 	mark("proxy")
+	if seqRules != nil && rw.status < 400 {
+		h.sequence.Done(app.ID, seqRules, seqClient, r.Method, seqPath, time.Now())
+	}
 	if stuffOn && loginFailed(app.Stuffing, rw.status, w.Header().Get("Location")) {
 		h.stuffing.Fail(app.ID, stuffUser, stuffCfg, time.Now())
 	}
@@ -1561,4 +1597,16 @@ func responseStatus(c *echo.Context) int {
 		return r.Status
 	}
 	return 0
+}
+
+// sequenceClient is who a sequence rule follows: the verified JWT subject,
+// else the bot pass cookie's visitor id, else ratelimit.ClientKey.
+func sequenceClient(sub, visitorID, ipKey string) string {
+	switch {
+	case sub != "":
+		return "jwt:" + sub
+	case visitorID != "":
+		return "fp:" + visitorID
+	}
+	return "ip:" + ipKey
 }

@@ -15,6 +15,7 @@ import (
 	"palisade/internal/security/bot"
 	"palisade/internal/security/csp"
 	"palisade/internal/security/jwtauth"
+	"palisade/internal/security/sequence"
 	"palisade/internal/security/waf"
 	"palisade/internal/services"
 	"palisade/internal/storage"
@@ -327,6 +328,12 @@ func webSocketView(w storage.WebSocket) svcWebSocket {
 	return svcWebSocket{w.Mode, w.MaxMessageKiB, w.PerSecond, w.CRS}
 }
 
+// svcSequence is request-order rules (issue #404).
+type svcSequence struct {
+	Mode  string `json:"mode"`
+	Rules string `json:"rules"`
+}
+
 type svcCache struct {
 	Enabled       bool   `json:"enabled"`
 	BySession     bool   `json:"by_session"`
@@ -378,6 +385,7 @@ type serviceJSON struct {
 	Policy      svcPolicy    `json:"policy"`
 	Stuffing    svcStuffing  `json:"stuffing"`
 	WebSocket   svcWebSocket `json:"websocket"`
+	Sequence    svcSequence  `json:"sequence"`
 	APILearn    bool         `json:"api_learn"`
 	Responses   string       `json:"responses"`
 	Cache       svcCache     `json:"cache"`
@@ -458,6 +466,7 @@ func serviceToJSON(v ServiceView, admin bool) serviceJSON {
 		Policy:    svcPolicy{cmp.Or(s.Policy.Mode, "off"), nonNil(s.Policy.Methods), nonNil(s.Policy.ContentTypes), s.Policy.MaxBodyKiB},
 		Stuffing:  stuffingView(s.Stuffing),
 		WebSocket: webSocketView(s.WebSocket),
+		Sequence:  svcSequence{cmp.Or(s.Sequence.Mode, "off"), s.Sequence.Rules},
 		APILearn:  s.APILearn,
 		Responses: s.ResponseInspect,
 		Cache:     svcCache{s.CacheEnabled, s.CacheBySession, s.SessionCookieName, s.CacheTTLFloor, s.CacheTTLCeiling, s.CacheGrace, s.CacheKeep, s.CacheRules},
@@ -1380,6 +1389,38 @@ func (h *Handler) SetServiceWebSocketJSON(c *echo.Context) error {
 		return fieldError("mode", "Pick off, log or enforce.")
 	}
 	if err := h.db.SetServiceWebSocket(s.ID, w); err != nil {
+		return err
+	}
+	return h.applied(c, false)
+}
+
+// SetServiceSequenceJSON answers PUT /api/services/:id/sequence: requests
+// that need an earlier one from the same client (issue #404).
+func (h *Handler) SetServiceSequenceJSON(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	var v svcSequence
+	if err := c.Bind(&v); err != nil {
+		return badBody("Send a JSON body.")
+	}
+	q := storage.Sequence{Mode: v.Mode, Rules: strings.TrimSpace(v.Rules)}
+	switch q.Mode {
+	case "off":
+		q = storage.Sequence{} // the rules go too, like the other checks
+	case "log", "enforce":
+		rules, err := sequence.Parse(q.Rules)
+		if err != nil {
+			return fieldError("rules", err.Error())
+		}
+		if len(rules) == 0 {
+			return fieldError("rules", "Add a rule, or turn this off.")
+		}
+	default:
+		return fieldError("mode", "Pick off, log or enforce.")
+	}
+	if err := h.db.SetServiceSequence(s.ID, q); err != nil {
 		return err
 	}
 	return h.applied(c, false)

@@ -21,6 +21,7 @@ rather than growing this file forever.
 - (#401) HTTP/2 fingerprint (Akamai format) next to JA4
 - (#402) Send security events to a SIEM over syslog (RFC 5424, optional OCSF)
 - (#403) Inspect WebSocket messages after the upgrade: size, rate and optional CRS
+- (#404) Sequence rules: require an earlier request before a sensitive one
 
 ## [3.6.1] - 2026-12-27
 

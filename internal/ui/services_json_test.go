@@ -283,6 +283,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/websocket", svcWebSocket{Mode: "log", CRS: true}, "max_message_kib"},
 		{"/websocket", svcWebSocket{Mode: "log", MaxMessageKiB: 2048, CRS: true}, "max_message_kib"},
 		{"/websocket", svcWebSocket{Mode: "log", PerSecond: -1}, "per_second"},
+		{"/sequence", svcSequence{Mode: "block", Rules: "POST /a requires GET /b within 1m"}, "mode"},
+		{"/sequence", svcSequence{Mode: "log"}, "rules"},
+		{"/sequence", svcSequence{Mode: "enforce", Rules: "POST /a requires GET /b"}, "rules"},
 		{"/stuffing", svcStuffing{Mode: "log", UserFields: []string{"user;name"}, FailStatus: []int{401}, UserLimit: 5, WindowMins: 10}, "user_fields"},
 		{"/stuffing", svcStuffing{Mode: "log", FailStatus: []int{99}, UserLimit: 5, WindowMins: 10}, "fail_status"},
 		{"/stuffing", svcStuffing{Mode: "log", UserLimit: 5, WindowMins: 10}, "fail_status"},
@@ -326,6 +329,7 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/policy", svcPolicy{Mode: "enforce", Methods: []string{"get", "post"}, ContentTypes: []string{"application/json"}, MaxBodyKiB: 1024}},
 		{"/responses", map[string]string{"mode": "block"}},
 		{"/websocket", svcWebSocket{Mode: "enforce", MaxMessageKiB: 256, PerSecond: 20, CRS: true}},
+		{"/sequence", svcSequence{Mode: "enforce", Rules: "POST /confirm requires GET /cart within 10m"}},
 		{"/stuffing", svcStuffing{Mode: "enforce", UserFields: []string{"email login"}, FailStatus: []int{401}, FailLocation: " /login?error ", UserLimit: 5, WindowMins: 15}},
 	} {
 		if rec := env.doJSON(env.session, http.MethodPut, svc+tc.path, tc.body, nil); rec.Code != http.StatusNoContent {
@@ -353,6 +357,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	}
 	if st := s.Stuffing; !reflect.DeepEqual(st, svcStuffing{"enforce", []string{"email", "login"}, []int{401}, "/login?error", 5, 0, 15}) {
 		t.Errorf("stuffing = %+v", st)
+	}
+	if q := s.Sequence; q != (svcSequence{"enforce", "POST /confirm requires GET /cart within 10m"}) {
+		t.Errorf("sequence = %+v", q)
 	}
 	if w := s.WebSocket; w != (svcWebSocket{"enforce", 256, 20, true}) {
 		t.Errorf("websocket = %+v", w)

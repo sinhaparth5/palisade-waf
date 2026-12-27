@@ -369,6 +369,13 @@ func (db *DB) schemaStatements() []string {
 			max_body_kib  INTEGER NOT NULL DEFAULT 0
 		)`,
 
+		// Request-order rules per service (issue #404).
+		`CREATE TABLE IF NOT EXISTS service_sequence (
+			service_id INTEGER PRIMARY KEY,
+			mode       TEXT NOT NULL,
+			rules      TEXT NOT NULL
+		)`,
+
 		// WebSocket message inspection per service (issue #403).
 		`CREATE TABLE IF NOT EXISTS service_websocket (
 			service_id      INTEGER PRIMARY KEY,

@@ -5,9 +5,9 @@ import { boot, can } from "@/lib/boot";
 import { fmtTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Choice, TabForm, code, num, saved, str } from "./form";
-import { lines, useClearEndpoints, useEndpoints, useOpenAPI, useSetService, type CSP, type GraphQL, type JWT, type MCP, type Mode3, type OpenAPI, type Policy, type Service, type WebSocket } from "./api";
+import { lines, useClearEndpoints, useEndpoints, useOpenAPI, useSetService, type CSP, type GraphQL, type JWT, type MCP, type Mode3, type OpenAPI, type Policy, type Sequence, type Service, type WebSocket } from "./api";
 
-// The Requests tab (schema, OpenAPI, MCP, GraphQL, WebSocket, JWT, request policy) and the
+// The Requests tab (schema, OpenAPI, MCP, GraphQL, WebSocket, JWT, request order, request policy) and the
 // Responses tab (script inventory, cookies, response inspection). Each
 // check is its own form and route, as in the HTMX Schema tab.
 
@@ -34,6 +34,7 @@ export function RequestsTab({ s }: { s: Service }) {
       <GraphQLForm key={JSON.stringify(s.graphql)} s={s} />
       <WebSocketForm key={JSON.stringify(s.websocket)} s={s} />
       <JWTForm key={JSON.stringify(s.jwt)} s={s} />
+      <SequenceForm key={JSON.stringify(s.sequence)} s={s} />
       <PolicyForm key={JSON.stringify(s.policy)} s={s} />
     </>
   );
@@ -316,6 +317,46 @@ function WebSocketForm({ s }: { s: Service }) {
         <option value="off">Off</option>
         <option value="log">Log only</option>
         <option value="enforce">Enforce: close with 1009 over the size, 1008 over the rate or on a CRS match, 1002 on a protocol error</option>
+      </ModeSelect>
+    </TabForm>
+  );
+}
+
+function SequenceForm({ s }: { s: Service }) {
+  const save = useSetService<Sequence>(s.id, "sequence");
+  const e = save.error;
+  const q = s.sequence;
+  return (
+    <TabForm
+      title="Request order"
+      intro={
+        <>
+          Refuses a request unless the same client made an earlier one first, such as a checkout confirmation without a cart. The earlier request counts once the backend answers it with 2xx or 3xx. A client is the verified JWT{" "}
+          <code className={code}>sub</code> when the JWT check gives one, else the bot pass cookie, else its IP. Kept in memory: after a restart every rule lets requests through for one window. Trusted IPs skip it. Logged as{" "}
+          <code className={code}>sequence_violation</code>.
+        </>
+      }
+      pending={save.isPending}
+      error={e}
+      fields={["mode", "rules"]}
+      onSubmit={(f) => save.mutate({ mode: str(f, "mode") as Mode3, rules: str(f, "rules") }, { onSuccess: saved })}
+    >
+      <FormRow
+        label="Rules"
+        error={fieldError(e, "rules")}
+        help={
+          <>
+            One <span className="font-mono">METHOD /path requires METHOD /path within 10m</span> per line, matched on the service path. A path is exact unless it ends in <span className="font-mono">*</span>;{" "}
+            <span className="font-mono">*</span> as the method matches any. The window is 1s to 24h.
+          </>
+        }
+      >
+        <textarea name="rules" rows={3} spellCheck={false} defaultValue={q.rules} placeholder={"POST /checkout/confirm requires GET /cart within 10m\nPOST /reset-password/confirm requires POST /reset-password within 30m"} className={mono} />
+      </FormRow>
+      <ModeSelect e={e} value={q.mode}>
+        <option value="off">Off</option>
+        <option value="log">Log only</option>
+        <option value="enforce">Enforce: 403 when the earlier request is missing</option>
       </ModeSelect>
     </TabForm>
   );

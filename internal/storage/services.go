@@ -102,6 +102,9 @@ type Service struct {
 	// WebSocket is message inspection after the upgrade (issue #403),
 	// filled from service_websocket by Registry.Reload.
 	WebSocket WebSocket
+	// Sequence is request-order rules (issue #404), filled from
+	// service_sequence by Registry.Reload.
+	Sequence Sequence
 	// APILearn turns on endpoint discovery (issue #398), filled from
 	// service_api_learn by Registry.Reload.
 	APILearn bool
@@ -235,7 +238,7 @@ func (db *DB) UpdateService(id int, name, host, prefix, backend string) error {
 }
 
 func (db *DB) RemoveService(id int) error {
-	for _, t := range []string{"service_openapi", "service_mtls", "service_mcp", "service_graphql", "service_jwt", "service_rate_rules", "service_gate", "service_csp", "csp_scripts", "service_cookie_policy", "service_request_policy", "service_stuffing", "service_websocket", "service_api_learn", "api_endpoints", "csp_approved", "service_csp_enforce", "service_backend_ca"} {
+	for _, t := range []string{"service_openapi", "service_mtls", "service_mcp", "service_graphql", "service_jwt", "service_rate_rules", "service_gate", "service_csp", "csp_scripts", "service_cookie_policy", "service_request_policy", "service_stuffing", "service_websocket", "service_sequence", "service_api_learn", "api_endpoints", "csp_approved", "service_csp_enforce", "service_backend_ca"} {
 		if _, err := db.exec(`DELETE FROM `+t+` WHERE service_id = ?`, id); err != nil {
 			return err
 		}
