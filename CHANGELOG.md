@@ -24,6 +24,7 @@ rather than growing this file forever.
 - (#404) Sequence rules: require an earlier request before a sensitive one
 - (#405) Accept Privacy Pass tokens (RFC 9577) in place of the PoW challenge
 - (#406) MQTT: proxy listener with protocol checks and connection limits
+- (#407) MQTT: device identity from mTLS and per-device topic ACLs
 
 ## [3.6.1] - 2026-12-27
 

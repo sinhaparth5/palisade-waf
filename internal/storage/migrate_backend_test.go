@@ -78,7 +78,8 @@ func TestMigrateConfigInto(t *testing.T) {
 	if err := source.SetServiceWebSocket(1, ws); err != nil {
 		t.Fatal(err)
 	}
-	mq := MQTT{Broker: "tls://broker:8883", Default: true, ConnectPerMin: 30, MaxPacketKiB: 256, KeepAliveMin: 10, KeepAliveMax: 600, MaxInflight: 50}
+	mq := MQTT{Broker: "tls://broker:8883", Default: true, ConnectPerMin: 30, MaxPacketKiB: 256, KeepAliveMin: 10, KeepAliveMax: 600, MaxInflight: 50,
+		Identity: "cert", ClientIDs: "sensor-*", ACLOn: true, ACL: "allow pub devices/%c/#", RetainTopics: "devices/+/status", MaxQoS: 1, MaxLevels: 8, MaxSubs: 20}
 	if err := source.SetServiceMQTT(1, mq); err != nil {
 		t.Fatal(err)
 	}

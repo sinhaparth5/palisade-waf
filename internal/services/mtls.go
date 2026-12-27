@@ -35,8 +35,9 @@ type mtlsPolicy struct {
 type ClientCert struct {
 	Required    bool
 	Verified    bool
-	Subject     string // only when Verified
-	Fingerprint string // SHA-256 of the leaf, hex; whenever a cert was sent
+	Subject     string   // only when Verified
+	Fingerprint string   // SHA-256 of the leaf, hex; whenever a cert was sent
+	Names       []string // CN, DNS, email and URI SANs; only when Verified
 }
 
 // SaveClientCA validates a PEM bundle of CA certificates and writes it to
@@ -141,6 +142,13 @@ func (p *mtlsPolicy) check(cs *tls.ConnectionState) ClientCert {
 	}
 	res.Verified = true
 	res.Subject = printable(leaf.Subject.String())
+	if leaf.Subject.CommonName != "" {
+		res.Names = append(res.Names, leaf.Subject.CommonName)
+	}
+	res.Names = append(append(res.Names, leaf.DNSNames...), leaf.EmailAddresses...)
+	for _, u := range leaf.URIs {
+		res.Names = append(res.Names, u.String())
+	}
 	return res
 }
 
@@ -214,6 +222,24 @@ func (r *Registry) CheckClientCert(req *http.Request) (res ClientCert, ok bool) 
 		h.Set(ClientCertFingerprintHeader, res.Fingerprint)
 	}
 	return res, true
+}
+
+// CheckConnCert applies host's mTLS policy to a connection that isn't HTTP
+// (an MQTTS device, issue #407); ok is false when host has no policy.
+func (r *Registry) CheckConnCert(host string, cs *tls.ConnectionState) (res ClientCert, ok bool) {
+	if r == nil {
+		return res, false
+	}
+	r.mu.RLock()
+	var p *mtlsPolicy
+	if i, found := r.hosts[NormalizeHost(host)]; found {
+		p = r.mtls[i]
+	}
+	r.mu.RUnlock()
+	if p == nil {
+		return res, false
+	}
+	return p.check(cs), true
 }
 
 // MTLSConfig returns a tls.Config.GetConfigForClient helper: for an SNI with

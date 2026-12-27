@@ -30,7 +30,23 @@ export type JWT = { mode: Mode3; jwks_url: string; public_key: string; issuer: s
 export type CSPScript = { origin: string; page: string; first_seen: string };
 export type CSP = { mode: "off" | "report" | "enforce"; policy: string; scripts?: CSPScript[]; approved: string[]; recent?: boolean; full?: boolean };
 export type Stuffing = { mode: Mode3; user_fields: string[]; fail_status: number[]; fail_location: string; user_limit: number; service_limit: number; window_mins: number };
-export type MQTT = { broker: string; default: boolean; connect_per_min: number; max_packet_kib: number; keepalive_min: number; keepalive_max: number; max_inflight: number };
+export type MQTT = {
+  broker: string;
+  default: boolean;
+  connect_per_min: number;
+  max_packet_kib: number;
+  keepalive_min: number;
+  keepalive_max: number;
+  max_inflight: number;
+  identity: "" | "cert";
+  client_ids: string[];
+  acl_on: boolean;
+  acl: string;
+  retain_topics: string[];
+  max_qos: number;
+  max_levels: number;
+  max_subs: number;
+};
 export type WebSocket = { mode: Mode3; max_message_kib: number; per_second: number; crs: boolean };
 export type Sequence = { mode: Mode3; rules: string };
 export type Policy = { mode: Mode3; methods: string[]; content_types: string[]; max_body_kib: number };

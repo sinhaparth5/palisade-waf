@@ -557,11 +557,15 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 		if *listenMQTTS != "" {
 			mqtts = func(base *tls.Config) (shutdowner, error) {
 				// No ALPN: a client offering only "mqtt" would fail
-				// against h2/http/1.1. No client certs yet either (#407).
+				// against h2/http/1.1. Hosts with an mTLS policy ask for a
+				// client cert, checked at the CONNECT (issue #407).
 				conf := base.Clone()
 				conf.NextProtos = nil
 				conf.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 					ja4pkg.Store(hello.Conn.RemoteAddr().String(), ja4pkg.Compute(hello))
+					if c := registry.MTLSConfig(conf, hello.ServerName); c != nil {
+						return c, nil
+					}
 					return nil, nil
 				}
 				return startMQTT(ctx, h, *listenMQTTS, conf, connLimit, "mqtts")

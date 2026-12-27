@@ -142,6 +142,11 @@ type mqttConn struct {
 // log writes one row. It skips writeLog's HTTP request counter: these are
 // not HTTP requests, and palisade_mqtt_* counts them.
 func (m *mqttConn) log(status int, blocked bool, action string) {
+	m.logTopic(status, blocked, action, "")
+}
+
+// logTopic is log with the topic or filter a refusal was about.
+func (m *mqttConn) logTopic(status int, blocked bool, action, topic string) {
 	if action != "mqtt_connect" {
 		metrics.MQTTRefused.WithLabelValues(m.app, action).Inc()
 	}
@@ -152,6 +157,9 @@ func (m *mqttConn) log(status int, blocked bool, action string) {
 	if m.connect.Version != 0 {
 		proto = m.connect.Proto()
 		query = "client_id=" + url.QueryEscape(m.connect.ClientID)
+	}
+	if topic != "" {
+		query += "&topic=" + url.QueryEscape(topic)
 	}
 	m.h.db.QueueRequest(storage.RequestLog{
 		Timestamp:  time.Now().UTC(),
@@ -264,6 +272,14 @@ func (h *Handler) serveMQTT(ctx context.Context, c net.Conn) {
 		refuse(400, "mqtt_refused:keepalive", mqtt.V3NotAuthorized, mqtt.V5NotAuthorized)
 		return
 	}
+	if action := h.mqttIdentity(c, m.host, cfg, m.connect.ClientID); action != "" {
+		v3, v5 := byte(mqtt.V3NotAuthorized), byte(mqtt.V5NotAuthorized)
+		if action == "mqtt_refused:client_id" {
+			v3, v5 = mqtt.V3BadClientID, mqtt.V5BadClientID
+		}
+		refuse(403, action, v3, v5)
+		return
+	}
 
 	broker, err := dialBroker(ctx, cfg.Broker)
 	if err != nil {
@@ -284,7 +300,8 @@ func (h *Handler) serveMQTT(ctx context.Context, c net.Conn) {
 	defer active.Dec()
 	_ = c.SetDeadline(time.Time{})
 
-	p := &mqttPipe{m: m, client: c, broker: broker, version: m.connect.Version, maxInflight: cfg.MaxInflight, inflight: map[int]struct{}{}}
+	p := &mqttPipe{m: m, client: c, broker: broker, version: m.connect.Version, maxInflight: cfg.MaxInflight, inflight: map[int]struct{}{},
+		policy: newMQTTPolicy(cfg, mqtt.Client{ID: m.connect.ClientID, User: m.connect.Username})}
 	// The spec's own idle limit: one and a half keep-alives without a packet.
 	if ka > 0 {
 		p.idle = time.Duration(ka) * 1500 * time.Millisecond
@@ -330,6 +347,8 @@ type mqttPipe struct {
 	maxInflight    int
 	mu             sync.Mutex
 	inflight       map[int]struct{} // packet ids of the client's QoS 1 and 2 PUBLISHes not yet acknowledged
+	wmu            sync.Mutex       // one packet at a time to the client
+	policy         *mqttPolicy
 }
 
 func (p *mqttPipe) fromClient(in *bufio.Reader, maxPacket int) {
@@ -353,6 +372,9 @@ func (p *mqttPipe) fromClient(in *bufio.Reader, maxPacket int) {
 			p.m.log(400, true, "mqtt_malformed:"+mqtt.TypeName(hdr.Type))
 			return
 		}
+		if !p.permit(hdr, body, pub) {
+			continue // answered here, never reaches the broker
+		}
 		if hdr.Type == mqtt.PUBLISH && pub.QoS > 0 && p.maxInflight > 0 {
 			p.mu.Lock()
 			p.inflight[pub.PacketID] = struct{}{}
@@ -375,6 +397,33 @@ func (p *mqttPipe) fromClient(in *bufio.Reader, maxPacket int) {
 	}
 }
 
+// relay copies one broker packet to the client whole, holding wmu so an
+// answer of Palisade's own never lands inside it.
+func (p *mqttPipe) relay(in *bufio.Reader, hdr mqtt.Header) bool {
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	if _, err := p.client.Write(hdr.Raw); err != nil {
+		return false
+	}
+	if ack := hdr.Type == mqtt.PUBACK || hdr.Type == mqtt.PUBREC || hdr.Type == mqtt.PUBCOMP; ack && hdr.Remaining <= 64<<10 {
+		body := make([]byte, hdr.Remaining)
+		if _, err := io.ReadFull(in, body); err != nil {
+			return false
+		}
+		// A PUBREC ends the flow only when it refuses (MQTT 5 reason
+		// code 0x80 or above); otherwise PUBCOMP follows.
+		if hdr.Type != mqtt.PUBREC || (len(body) > 2 && body[2] >= 0x80) {
+			p.mu.Lock()
+			delete(p.inflight, mqtt.AckID(body))
+			p.mu.Unlock()
+		}
+		_, err := p.client.Write(body)
+		return err == nil
+	}
+	_, err := io.CopyN(p.client, in, int64(hdr.Remaining))
+	return err == nil
+}
+
 // fromBroker streams the broker's packets to the client, reading only the
 // fixed header, and the body of the acknowledgements inflight needs.
 func (p *mqttPipe) fromBroker() {
@@ -392,25 +441,7 @@ func (p *mqttPipe) fromBroker() {
 			p.m.log(502, false, "mqtt_broker_malformed")
 			return
 		}
-		if _, err := p.client.Write(hdr.Raw); err != nil {
-			return
-		}
-		if ack := hdr.Type == mqtt.PUBACK || hdr.Type == mqtt.PUBREC || hdr.Type == mqtt.PUBCOMP; ack && hdr.Remaining <= 64<<10 {
-			body := make([]byte, hdr.Remaining)
-			if _, err := io.ReadFull(in, body); err != nil {
-				return
-			}
-			// A PUBREC ends the flow only when it refuses (MQTT 5 reason
-			// code 0x80 or above); otherwise PUBCOMP follows.
-			if hdr.Type != mqtt.PUBREC || (len(body) > 2 && body[2] >= 0x80) {
-				p.mu.Lock()
-				delete(p.inflight, mqtt.AckID(body))
-				p.mu.Unlock()
-			}
-			if _, err := p.client.Write(body); err != nil {
-				return
-			}
-		} else if _, err := io.CopyN(p.client, in, int64(hdr.Remaining)); err != nil {
+		if !p.relay(in, hdr) {
 			return
 		}
 		packets.Inc()

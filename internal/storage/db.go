@@ -452,6 +452,15 @@ var schemaMigrations = []struct{ table, columnDef string }{
 	{"services", "malware_scan TEXT NOT NULL DEFAULT ''"},
 	{"services", "docker_managed INTEGER NOT NULL DEFAULT 0"},
 	{"services", "stream_paths TEXT NOT NULL DEFAULT ''"},
+	// MQTT identity and topic ACLs (issue #407).
+	{"service_mqtt", "identity TEXT NOT NULL DEFAULT ''"},
+	{"service_mqtt", "client_ids TEXT NOT NULL DEFAULT ''"},
+	{"service_mqtt", "acl_on INTEGER NOT NULL DEFAULT 0"},
+	{"service_mqtt", "acl TEXT NOT NULL DEFAULT ''"},
+	{"service_mqtt", "retain_topics TEXT NOT NULL DEFAULT ''"},
+	{"service_mqtt", "max_qos INTEGER NOT NULL DEFAULT 2"},
+	{"service_mqtt", "max_levels INTEGER NOT NULL DEFAULT 0"},
+	{"service_mqtt", "max_subs INTEGER NOT NULL DEFAULT 0"},
 }
 
 // removedMetaKeys are the settings of removed features: TypeSafe (#299) and

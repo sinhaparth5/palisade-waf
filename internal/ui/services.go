@@ -15,6 +15,7 @@ import (
 	"palisade/internal/security/bot"
 	"palisade/internal/security/csp"
 	"palisade/internal/security/jwtauth"
+	"palisade/internal/security/mqtt"
 	"palisade/internal/security/sequence"
 	"palisade/internal/security/waf"
 	"palisade/internal/services"
@@ -343,16 +344,27 @@ type svcMQTT struct {
 	KeepAliveMin  int    `json:"keepalive_min"`
 	KeepAliveMax  int    `json:"keepalive_max"`
 	MaxInflight   int    `json:"max_inflight"`
+	// Identity and topic rules (issue #407).
+	Identity     string   `json:"identity"`
+	ClientIDs    []string `json:"client_ids"`
+	ACLOn        bool     `json:"acl_on"`
+	ACL          string   `json:"acl"`
+	RetainTopics []string `json:"retain_topics"`
+	MaxQoS       int      `json:"max_qos"`
+	MaxLevels    int      `json:"max_levels"`
+	MaxSubs      int      `json:"max_subs"`
 }
 
 // mqttDefaults is what the form starts from while it is off.
-var mqttDefaults = svcMQTT{ConnectPerMin: 60, MaxPacketKiB: 256, KeepAliveMin: 5, KeepAliveMax: 3600, MaxInflight: 100}
+var mqttDefaults = svcMQTT{ConnectPerMin: 60, MaxPacketKiB: 256, KeepAliveMin: 5, KeepAliveMax: 3600, MaxInflight: 100,
+	ClientIDs: []string{}, RetainTopics: []string{}, MaxQoS: 2, MaxLevels: 8, MaxSubs: 50}
 
 func mqttView(m storage.MQTT) svcMQTT {
 	if m.Broker == "" {
 		return mqttDefaults
 	}
-	return svcMQTT(m)
+	return svcMQTT{m.Broker, m.Default, m.ConnectPerMin, m.MaxPacketKiB, m.KeepAliveMin, m.KeepAliveMax, m.MaxInflight,
+		m.Identity, nonNil(strings.Fields(m.ClientIDs)), m.ACLOn, m.ACL, nonNil(strings.Fields(m.RetainTopics)), m.MaxQoS, m.MaxLevels, m.MaxSubs}
 }
 
 type svcCache struct {
@@ -1415,9 +1427,48 @@ func (h *Handler) SetServiceMQTTJSON(c *echo.Context) error {
 			return fieldError("keepalive_max", "At least the minimum.")
 		case v.MaxInflight < 0 || v.MaxInflight > 65535:
 			return fieldError("max_inflight", "Between 0 and 65535.")
+		case v.MaxQoS < 0 || v.MaxQoS > 2:
+			return fieldError("max_qos", "0, 1 or 2.")
+		case v.MaxLevels < 0 || v.MaxLevels > 128:
+			return fieldError("max_levels", "Between 0 and 128.")
+		case v.MaxSubs < 0 || v.MaxSubs > 10000:
+			return fieldError("max_subs", "Between 0 and 10000.")
+		case len(v.ClientIDs) > 100:
+			return fieldError("client_ids", "At most 100 patterns.")
+		case len(v.RetainTopics) > 100:
+			return fieldError("retain_topics", "At most 100 topic filters.")
+		}
+		switch v.Identity {
+		case "":
+		case "cert":
+			mtls, err := h.db.ListServiceMTLS()
+			if err != nil {
+				return err
+			}
+			if m := mtls[s.ID]; s.Host == "" || m.Mode == "" || m.Mode == "off" || m.CAPath == "" {
+				return fieldError("identity", "Turn on client certificates on the TLS tab first, and connect over MQTTS with this service's host name.")
+			}
+		default:
+			return fieldError("identity", "Pick none or the client certificate.")
+		}
+		for _, p := range v.ClientIDs {
+			if strings.ContainsAny(p, " \t\n") || len(p) > 256 {
+				return fieldError("client_ids", fmt.Sprintf("%q is not a client id pattern.", p))
+			}
+		}
+		for _, f := range v.RetainTopics {
+			if !mqtt.ValidFilter(strings.NewReplacer("%c", "c", "%u", "u").Replace(f)) {
+				return fieldError("retain_topics", fmt.Sprintf("%q is not a topic filter.", f))
+			}
+		}
+		if _, err := mqtt.ParseACL(v.ACL); err != nil {
+			return fieldError("acl", err.Error())
 		}
 	}
-	m := storage.MQTT(v)
+	m := storage.MQTT{Broker: v.Broker, Default: v.Default, ConnectPerMin: v.ConnectPerMin, MaxPacketKiB: v.MaxPacketKiB,
+		KeepAliveMin: v.KeepAliveMin, KeepAliveMax: v.KeepAliveMax, MaxInflight: v.MaxInflight,
+		Identity: v.Identity, ClientIDs: strings.Join(v.ClientIDs, "\n"), ACLOn: v.ACLOn, ACL: strings.TrimSpace(v.ACL),
+		RetainTopics: strings.Join(v.RetainTopics, "\n"), MaxQoS: v.MaxQoS, MaxLevels: v.MaxLevels, MaxSubs: v.MaxSubs}
 	if m.Broker == "" {
 		m = storage.MQTT{}
 	}

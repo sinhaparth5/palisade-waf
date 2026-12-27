@@ -156,7 +156,7 @@ export function MQTTTab({ s }: { s: Service }) {
       }
       pending={save.isPending}
       error={e}
-      fields={["broker", "connect_per_min", "max_packet_kib", "keepalive_min", "keepalive_max", "max_inflight"]}
+      fields={["broker", "connect_per_min", "max_packet_kib", "keepalive_min", "keepalive_max", "max_inflight", "identity", "client_ids", "acl", "retain_topics", "max_qos", "max_levels", "max_subs"]}
       onSubmit={(f) =>
         save.mutate(
           {
@@ -167,6 +167,14 @@ export function MQTTTab({ s }: { s: Service }) {
             keepalive_min: num(f, "keepalive_min"),
             keepalive_max: num(f, "keepalive_max"),
             max_inflight: num(f, "max_inflight"),
+            identity: str(f, "identity") as MQTT["identity"],
+            client_ids: lines(str(f, "client_ids")),
+            acl_on: f.has("acl_on"),
+            acl: str(f, "acl"),
+            retain_topics: lines(str(f, "retain_topics")),
+            max_qos: num(f, "max_qos"),
+            max_levels: num(f, "max_levels"),
+            max_subs: num(f, "max_subs"),
           },
           { onSuccess: saved },
         )
@@ -187,6 +195,46 @@ export function MQTTTab({ s }: { s: Service }) {
       <p className={cn(help, "leading-normal")}>
         0 is no limit. A CONNECT over the rate or outside the keep-alive range is refused with a CONNACK; with a keep-alive bound set, a client asking for none (0) is refused too. A client must send its CONNECT within 10 seconds.
       </p>
+
+      <h3 className={cn(labelMono, "mt-2 text-ink")}>Devices</h3>
+      <FormRow label="Identity" error={fieldError(e, "identity")} help="With the client certificate, a device must connect over MQTTS to this service's host name with a certificate from the CA on the TLS tab, and its client id must be the certificate's common name or one of its alternative names. Usernames and passwords always pass through to the broker unchanged.">
+        <select name="identity" defaultValue={m.identity} className={field}>
+          <option value="">None: any client id</option>
+          <option value="cert">Client certificate names the client id</option>
+        </select>
+      </FormRow>
+      <FormRow label="Client ids, one pattern per line" error={fieldError(e, "client_ids")} help="* matches any run of characters. Leave blank to allow any client id.">
+        <textarea name="client_ids" rows={2} spellCheck={false} defaultValue={m.client_ids.join("\n")} placeholder={"sensor-*\ngw-eu-*"} className={mono} />
+      </FormRow>
+      <Toggle name="acl_on" label="Topic rules: deny anything they don't allow" on={m.acl_on} />
+      <FormRow
+        label="Topic rules"
+        error={fieldError(e, "acl")}
+        help={
+          <>
+            One <span className="font-mono">allow|deny pub|sub|all topic/filter</span> per line, the first match wins. <span className="font-mono">%c</span> is the client id and <span className="font-mono">%u</span> the username. A subscription passes
+            only if an allow rule covers all of it, so <span className="font-mono">#</span> and <span className="font-mono">$SYS/#</span> need a rule naming them. A refused SUBSCRIBE gets a failure SUBACK; a refused PUBLISH is dropped, and
+            MQTT 5 clients get a reason code.
+          </>
+        }
+      >
+        <textarea name="acl" rows={4} spellCheck={false} defaultValue={m.acl} placeholder={"allow pub devices/%c/telemetry/#\nallow sub devices/%c/cmd/#"} className={mono} />
+      </FormRow>
+      <FormRow label="Topics that may be retained, one filter per line" error={fieldError(e, "retain_topics")} help="With topic rules on, a PUBLISH with the retain flag passes only on these topics, so no device can leave a message every new subscriber gets.">
+        <textarea name="retain_topics" rows={2} spellCheck={false} defaultValue={m.retain_topics.join("\n")} placeholder="devices/%c/status" className={mono} />
+      </FormRow>
+      <div className="grid grid-cols-3 gap-3">
+        <FormRow label="Max QoS" error={fieldError(e, "max_qos")}>
+          <select name="max_qos" defaultValue={String(m.max_qos)} className={field}>
+            <option value="2">2</option>
+            <option value="1">1</option>
+            <option value="0">0</option>
+          </select>
+        </FormRow>
+        <Num name="max_levels" label="Max topic levels" value={m.max_levels} error={e} min={0} max={128} />
+        <Num name="max_subs" label="Max subscriptions" value={m.max_subs} error={e} min={0} max={10000} />
+      </div>
+      <p className={cn(help, "leading-normal")}>A PUBLISH over the max QoS is refused; a SUBSCRIBE asking for more is granted the max. These limits apply with topic rules off too.</p>
     </TabForm>
   );
 }
