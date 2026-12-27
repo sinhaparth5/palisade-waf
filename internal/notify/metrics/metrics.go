@@ -235,3 +235,27 @@ var SyslogDropped = promauto.NewCounter(prometheus.CounterOpts{
 	Name: "palisade_syslog_dropped_total",
 	Help: "Syslog messages dropped: send queue full, collector unreachable or write failed.",
 })
+
+// MQTT proxy (issue #406), labeled by service.
+var (
+	MQTTConnects = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "palisade_mqtt_connects_total",
+		Help: "MQTT CONNECTs passed to the broker.",
+	}, []string{"app"})
+	MQTTConnections = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "palisade_mqtt_connections",
+		Help: "Open MQTT connections to the broker.",
+	}, []string{"app"})
+	MQTTRefused = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "palisade_mqtt_refused_total",
+		Help: "MQTT connections refused or closed by a check, labeled by the logged action.",
+	}, []string{"app", "action"})
+	MQTTPackets = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "palisade_mqtt_packets_total",
+		Help: "MQTT packets passed through, by direction (in = client to broker).",
+	}, []string{"app", "direction"})
+	MQTTBytes = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "palisade_mqtt_bytes_total",
+		Help: "MQTT bytes passed through, by direction (in = client to broker).",
+	}, []string{"app", "direction"})
+)

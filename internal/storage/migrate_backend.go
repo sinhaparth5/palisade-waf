@@ -51,6 +51,7 @@ var configSteps = []configStep{
 	{"service_request_policy", migrateServiceRequestPolicyTable},
 	{"service_stuffing", migrateServiceStuffingTable},
 	{"service_websocket", migrateServiceWebSocketTable},
+	{"service_mqtt", migrateServiceMQTTTable},
 	{"service_sequence", migrateServiceSequenceTable},
 	{"service_api_learn", migrateServiceAPILearnTable},
 	{"csp_approved", migrateCSPApprovedTable},

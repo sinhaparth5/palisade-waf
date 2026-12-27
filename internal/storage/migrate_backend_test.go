@@ -78,6 +78,10 @@ func TestMigrateConfigInto(t *testing.T) {
 	if err := source.SetServiceWebSocket(1, ws); err != nil {
 		t.Fatal(err)
 	}
+	mq := MQTT{Broker: "tls://broker:8883", Default: true, ConnectPerMin: 30, MaxPacketKiB: 256, KeepAliveMin: 10, KeepAliveMax: 600, MaxInflight: 50}
+	if err := source.SetServiceMQTT(1, mq); err != nil {
+		t.Fatal(err)
+	}
 	if err := source.SetServiceAPILearn(1, true); err != nil {
 		t.Fatal(err)
 	}
@@ -194,6 +198,9 @@ func TestMigrateConfigInto(t *testing.T) {
 	}
 	if w, _ := target.ListServiceWebSocket(); w[1] != ws {
 		t.Errorf("WebSocket settings not migrated: %+v", w[1])
+	}
+	if m, _ := target.ListServiceMQTT(); m[1] != mq {
+		t.Errorf("MQTT settings not migrated: %+v", m[1])
 	}
 	if l, _ := target.ListServiceAPILearn(); !l[1] {
 		t.Errorf("endpoint discovery switch not migrated")

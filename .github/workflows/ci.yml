@@ -55,11 +55,18 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Start Mosquitto
+        # A real broker for TestMQTTMosquitto (issue #406). The image's
+        # no-auth config listens on every interface; the default only on
+        # loopback inside the container.
+        run: docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4 mosquitto -c /mosquitto-no-auth.conf
 
       - name: Run tests
         # -coverpkg credits code to its own package wherever it runs, e.g.
         # storage queries exercised by the admin UI tests.
         # gotestsum wraps go test to also write JUnit XML for Codecov Test Analytics.
+        env:
+          PALISADE_TEST_MOSQUITTO: 127.0.0.1:1883
         run: go run gotest.tools/gotestsum@v1.13.0 --junitfile junit.xml -- -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
       - name: Upload coverage to Codecov

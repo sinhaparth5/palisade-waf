@@ -245,6 +245,10 @@ func (r *Registry) Reload(db *storage.DB) error {
 	if err != nil {
 		return err
 	}
+	mqtts, err := db.ListServiceMQTT()
+	if err != nil {
+		return err
+	}
 	storedSeq, err := db.ListServiceSequence()
 	if err != nil {
 		return err
@@ -258,6 +262,7 @@ func (r *Registry) Reload(db *storage.DB) error {
 		list[i].Policy = policies[list[i].ID]
 		list[i].Stuffing = stuffing[list[i].ID]
 		list[i].WebSocket = websockets[list[i].ID]
+		list[i].MQTT = mqtts[list[i].ID]
 		list[i].Sequence = storedSeq[list[i].ID]
 		list[i].APILearn = learn[list[i].ID]
 		list[i].BackendCA = backendCAs[list[i].ID]

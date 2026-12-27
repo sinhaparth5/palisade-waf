@@ -57,7 +57,7 @@ import (
 	"golang.org/x/crypto/acme/autocert"
 )
 
-// listening reports each bound listener ("http", "https", "redirect",
+// listening reports each bound listener ("http", "https", "redirect", "mqtt", "mqtts",
 // "admin", "h3"); tests use it to learn the port behind ":0".
 var listening = func(name string, addr net.Addr) {}
 
@@ -70,6 +70,8 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 	listenTLS := fs.String("listen-tls", "", "HTTPS listen address (empty = HTTP only)")
 	listenH3 := fs.String("listen-h3", "", "HTTP/3 (QUIC) UDP listen address, e.g. :443; needs --listen-tls; services opt in individually (empty = off)")
 	h3Port := fs.Int("h3-advertise-port", 0, "UDP port clients reach HTTP/3 on, sent in Alt-Svc, when a load balancer or port mapping differs from --listen-h3 (0 = the --listen-h3 port)")
+	listenMQTT := fs.String("listen-mqtt", "", "plain MQTT listen address, e.g. :1883; connections go to the service marked default on its MQTT form (empty = off)")
+	listenMQTTS := fs.String("listen-mqtts", "", "MQTT over TLS listen address, e.g. :8883, routed by SNI with the HTTPS certificates; needs --listen-tls (empty = off)")
 	trustedProxies := fs.String("trusted-proxies", "", "comma-separated trusted proxy IPs or CIDRs for X-Forwarded-For/X-Real-IP")
 	adminAllow := fs.String("admin-allow", "", "comma-separated client IPs or CIDRs that may reach the admin UI, API and metrics; everyone else gets a 404 (empty = any)")
 	adminListen := fs.String("admin-listen", "", "serve the admin UI only on this plain-HTTP address, e.g. 127.0.0.1:9090, and remove it from the public listener (empty = public listener)")
@@ -114,6 +116,9 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 	cfg.H3AdvertisePort = *h3Port
 	if cfg.ListenAddrH3 != "" && cfg.ListenAddrTLS == "" {
 		return errors.New("--listen-h3 needs --listen-tls: browsers only discover HTTP/3 from an HTTPS response")
+	}
+	if *listenMQTTS != "" && cfg.ListenAddrTLS == "" {
+		return errors.New("--listen-mqtts needs --listen-tls: it serves the same certificates")
 	}
 	cfg.TrustedProxies = splitCSV(*trustedProxies)
 	cfg.Admin.Allow = splitCSV(*adminAllow)
@@ -536,10 +541,33 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 		log.Printf("admin UI on http://%s%s only (plain HTTP)", ln.Addr(), cfg.Admin.Path)
 	}
 
+	if *listenMQTT != "" {
+		ms, err := startMQTT(ctx, h, *listenMQTT, nil, connLimit, "mqtt")
+		if err != nil {
+			closeAll(extra)
+			return err
+		}
+		extra = append(extra, ms)
+	}
+
 	// TLS only starts when --listen-tls is provided. Certificate config
 	// (ACME email, per-service certs) lives entirely in the DB.
 	if cfg.ListenAddrTLS != "" {
-		return startTLS(ctx, srv, e, cfg, registry, db, appCount, connLimit, extra...)
+		var mqtts func(*tls.Config) (shutdowner, error)
+		if *listenMQTTS != "" {
+			mqtts = func(base *tls.Config) (shutdowner, error) {
+				// No ALPN: a client offering only "mqtt" would fail
+				// against h2/http/1.1. No client certs yet either (#407).
+				conf := base.Clone()
+				conf.NextProtos = nil
+				conf.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+					ja4pkg.Store(hello.Conn.RemoteAddr().String(), ja4pkg.Compute(hello))
+					return nil, nil
+				}
+				return startMQTT(ctx, h, *listenMQTTS, conf, connLimit, "mqtts")
+			}
+		}
+		return startTLS(ctx, srv, e, cfg, registry, db, appCount, connLimit, mqtts, extra...)
 	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.ListenAddr)
 	if err != nil {
@@ -549,6 +577,24 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 	listening("http", ln.Addr())
 	log.Printf("palisade listening on %s (plain HTTP, waf=%v, apps=%d)", ln.Addr(), cfg.WAF.Enabled, appCount)
 	return serveUntil(ctx, srv, connLimit.Listener(ln), append(extra, srv))
+}
+
+// startMQTT binds addr and serves MQTT on it, or MQTTS with conf (issue
+// #406), below the per-client connection cap.
+func startMQTT(ctx context.Context, h *proxy.Handler, addr string, conf *tls.Config, connLimit *proxy.ConnLimiter, name string) (shutdowner, error) {
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("--listen-%s: %w", name, err)
+	}
+	listening(name, ln.Addr())
+	ms := h.NewMQTTServer(connLimit.Listener(ln), conf)
+	go func() {
+		if err := ms.Serve(); err != nil {
+			log.Printf("%s listener: %v", name, err)
+		}
+	}()
+	log.Printf("%s proxy on %s", name, ln.Addr())
+	return ms, nil
 }
 
 // serveUntil runs the main server on ln until ctx ends, then drains servers in
@@ -746,7 +792,7 @@ func customRuleDirectives(rules []storage.WAFCustomRule) (global string, byServi
 // on cfg.ListenAddr (ACME challenge handler + HTTPS redirect) and HTTPS on
 // cfg.ListenAddrTLS. Per-service custom certs take priority over autocert by
 // SNI (see services.Registry.GetCertificateFunc).
-func startTLS(ctx context.Context, s *http.Server, e *echo.Echo, cfg *config.Config, registry *services.Registry, db *storage.DB, appCount int, connLimit *proxy.ConnLimiter, extra ...shutdowner) error {
+func startTLS(ctx context.Context, s *http.Server, e *echo.Echo, cfg *config.Config, registry *services.Registry, db *storage.DB, appCount int, connLimit *proxy.ConnLimiter, mqtts func(*tls.Config) (shutdowner, error), extra ...shutdowner) error {
 	servers := extra
 	fail := func(err error) error {
 		closeAll(servers)
@@ -858,6 +904,14 @@ func startTLS(ctx context.Context, s *http.Server, e *echo.Echo, cfg *config.Con
 		return nil, nil
 	}
 	s.TLSConfig = base
+
+	if mqtts != nil {
+		ms, err := mqtts(base)
+		if err != nil {
+			return fail(err)
+		}
+		servers = append(servers, ms)
+	}
 
 	if cfg.ListenAddrH3 != "" {
 		h3, err := startHTTP3(e, cfg.ListenAddrH3, cfg.H3AdvertisePort, s.TLSConfig, registry)
