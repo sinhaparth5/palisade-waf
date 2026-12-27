@@ -631,3 +631,28 @@ func TestBanAppliesInMemoryBeforeDB(t *testing.T) {
 		})
 	}
 }
+
+// TestMQTTScores pins issue #406: malformed packets count 2, refused
+// CONNECTs and limits 1, and a passed CONNECT or a broker fault nothing.
+func TestMQTTScores(t *testing.T) {
+	now := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		action  string
+		blocked bool
+		score   int
+	}{
+		{"mqtt_malformed:connect", true, 2},
+		{"mqtt_refused:connect_rate", true, 1},
+		{"mqtt_violation:inflight", true, 1},
+		{"mqtt_connect", false, 0},
+		{"mqtt_broker_error", false, 0},
+	} {
+		t.Run(tt.action, func(t *testing.T) {
+			b, _ := testBanner(newFakeStore(), now)
+			b.Record(storage.RequestLog{Timestamp: now, RealIP: "198.23.130.204", Action: tt.action, Blocked: tt.blocked, Status: 400})
+			if got := b.Score("198.23.130.204"); got != tt.score {
+				t.Fatalf("score = %d, want %d", got, tt.score)
+			}
+		})
+	}
+}

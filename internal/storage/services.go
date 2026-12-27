@@ -102,6 +102,9 @@ type Service struct {
 	// WebSocket is message inspection after the upgrade (issue #403),
 	// filled from service_websocket by Registry.Reload.
 	WebSocket WebSocket
+	// MQTT is the MQTT proxy (issue #406), filled from service_mqtt by
+	// Registry.Reload.
+	MQTT MQTT
 	// Sequence is request-order rules (issue #404), filled from
 	// service_sequence by Registry.Reload.
 	Sequence Sequence

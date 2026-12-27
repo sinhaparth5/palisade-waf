@@ -82,6 +82,7 @@ type Handler struct {
 	sequence       *sequence.Tracker // request order per client (issue #404), outside the registry so Reload keeps it
 	clamd          *clamav.Scanner   // nil = no --clamd, uploads never scanned
 	gates          gates             // maintenance and waiting room state (issue #198)
+	mqttLimits     mqttLimiters      // CONNECT rate per service (issue #406)
 }
 
 // ReloadWAF swaps in a freshly built default engine plus any per-service

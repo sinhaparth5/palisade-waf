@@ -23,6 +23,7 @@ rather than growing this file forever.
 - (#403) Inspect WebSocket messages after the upgrade: size, rate and optional CRS
 - (#404) Sequence rules: require an earlier request before a sensitive one
 - (#405) Accept Privacy Pass tokens (RFC 9577) in place of the PoW challenge
+- (#406) MQTT: proxy listener with protocol checks and connection limits
 
 ## [3.6.1] - 2026-12-27
 

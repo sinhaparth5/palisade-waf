@@ -12,6 +12,8 @@
 //	rate limited                                1 point
 //	bot-challenge redirect (never solved)       1 point
 //	invalid edge JWT, blocked or logged (#279)  1 point
+//	malformed MQTT packet (issue #406)          2 points
+//	refused MQTT CONNECT or MQTT limit (#406)   1 point
 //	honeypot path hit (issue #130)              the whole threshold
 //	bad backend status, opt-in (issue #193)     configured, default 1
 //
@@ -233,7 +235,11 @@ func (b *Banner) Record(e storage.RequestLog) {
 		ev.pts, ev.critical = ptsCritical, true
 	case e.RuleID > 0:
 		ev.pts, ev.waf = ptsWAF, true
-	case strings.HasPrefix(e.Action, "rate_limited"):
+	case strings.HasPrefix(e.Action, "mqtt_malformed"):
+		// A malformed MQTT packet (issue #406) counts like a WAF hit: no
+		// client library sends one.
+		ev.pts, ev.waf = ptsWAF, true
+	case strings.HasPrefix(e.Action, "rate_limited"), strings.HasPrefix(e.Action, "mqtt_refused"), strings.HasPrefix(e.Action, "mqtt_violation"):
 		ev.pts, ev.rl = ptsRateLimited, true
 	case badStatus:
 		ev.status = e.Status // pts set from the config below, under the lock

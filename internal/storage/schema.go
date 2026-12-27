@@ -376,6 +376,18 @@ func (db *DB) schemaStatements() []string {
 			rules      TEXT NOT NULL
 		)`,
 
+		// MQTT proxy per service (issue #406).
+		`CREATE TABLE IF NOT EXISTS service_mqtt (
+			service_id      INTEGER PRIMARY KEY,
+			broker          TEXT NOT NULL,
+			is_default      INTEGER NOT NULL DEFAULT 0,
+			connect_per_min INTEGER NOT NULL DEFAULT 0,
+			max_packet_kib  INTEGER NOT NULL DEFAULT 0,
+			keepalive_min   INTEGER NOT NULL DEFAULT 0,
+			keepalive_max   INTEGER NOT NULL DEFAULT 0,
+			max_inflight    INTEGER NOT NULL DEFAULT 0
+		)`,
+
 		// WebSocket message inspection per service (issue #403).
 		`CREATE TABLE IF NOT EXISTS service_websocket (
 			service_id      INTEGER PRIMARY KEY,

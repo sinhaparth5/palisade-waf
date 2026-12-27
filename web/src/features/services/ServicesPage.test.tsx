@@ -79,6 +79,37 @@ describe("services page", () => {
     expect(await c.findByLabelText("Service name")).toHaveValue("");
   });
 
+  it("saves the MQTT broker and limits (#406)", async () => {
+    let fail = true;
+    const api = mockApi({
+      ...base([svc()]),
+      "PUT /api/services/1/mqtt": () => (fail ? reply(400, { error: "invalid", message: "x", fields: { broker: "Use tcp://host:port or tls://host:port." } }) : reply(204)),
+    });
+    const { user } = await renderRoute("/services");
+    const d = await openEdit(user);
+    await user.click(d.getByRole("tab", { name: "MQTT" }));
+    await user.type(d.getByLabelText("Broker"), "mosquitto:1883");
+    await user.click(d.getByLabelText(/Default service/));
+    await user.click(d.getByRole("button", { name: /Save/ }));
+    expect(await d.findByText("Use tcp://host:port or tls://host:port.")).toBeInTheDocument();
+    fail = false;
+    await user.clear(d.getByLabelText("Broker"));
+    await user.type(d.getByLabelText("Broker"), "tcp://mosquitto:1883");
+    await user.clear(d.getByLabelText("Max packet KiB"));
+    await user.type(d.getByLabelText("Max packet KiB"), "64");
+    await user.click(d.getByRole("button", { name: /Save/ }));
+    await vi.waitFor(() => expect(api.calls("PUT /api/services/1/mqtt")).toHaveLength(2));
+    expect(api.calls("PUT /api/services/1/mqtt")[1]!.json).toEqual({
+      broker: "tcp://mosquitto:1883",
+      default: true,
+      connect_per_min: 60,
+      max_packet_kib: 64,
+      keepalive_min: 5,
+      keepalive_max: 3600,
+      max_inflight: 100,
+    });
+  });
+
   it("edits the rate limit, backends and hosts, and renames", async () => {
     let fail = true;
     const api = mockApi({

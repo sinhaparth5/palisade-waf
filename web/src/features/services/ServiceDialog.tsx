@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { RequestsTab, ResponsesTab } from "./Checks";
 import { CacheTab, TLSTab } from "./Delivery";
 import { BotTab, GateTab, UploadsTab } from "./Protection";
-import { BackendsTab, HostsTab, RateLimitTab } from "./Routing";
+import { BackendsTab, HostsTab, MQTTTab, RateLimitTab } from "./Routing";
 import { useDeleteService, useSetService, type Service, type ServicesPage } from "./api";
 
 // ServiceDialog holds every setting of one service in tabs. Admins save one
@@ -28,6 +28,7 @@ const tabs: { id: string; label: string; show?: (s: Service) => boolean; body: (
   { id: "responses", label: "Responses", body: ({ s }) => <ResponsesTab s={s} /> },
   { id: "cache", label: "Cache", body: ({ s, d }) => <CacheTab s={s} d={d} /> },
   { id: "tls", label: "TLS", show: (s) => !!s.host, body: ({ s, d }) => <TLSTab s={s} d={d} /> },
+  { id: "mqtt", label: "MQTT", body: ({ s }) => <MQTTTab key={JSON.stringify(s.mqtt)} s={s} /> },
   { id: "gate", label: "Availability", body: ({ s }) => <GateTab key={JSON.stringify(s.gate)} s={s} /> },
 ];
 

@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { FormRow, labelMono } from "@/components/layout/Page";
-import { field, fieldError, help } from "@/features/rules/shared";
+import { Num, Toggle, field, fieldError, help } from "@/features/rules/shared";
 import { cn } from "@/lib/utils";
 import { Choice, TabForm, code, num, saved, str } from "./form";
-import { lines, useSetService, type Backends, type Hosts, type RateLimit, type Service } from "./api";
+import { lines, useSetService, type Backends, type Hosts, type MQTT, type RateLimit, type Service } from "./api";
 
-// The routing tabs: rate limit, backends and extra hostnames.
+// The routing tabs: rate limit, backends, extra hostnames and the MQTT broker.
 
 const mono = cn(field, "font-mono");
 
@@ -138,6 +138,55 @@ export function HostsTab({ s }: { s: Service }) {
         Add a proxied (orange cloud) DNS record for every name, e.g. <span className={code}>www</span> as a CNAME to the main domain. Set SSL/TLS to <strong>Full (strict)</strong>; Flexible loops against this WAF's HTTPS redirect. Automatic TLS works
         through the proxy, or upload a Cloudflare Origin Certificate covering every name on the TLS tab.
       </div>
+    </TabForm>
+  );
+}
+
+export function MQTTTab({ s }: { s: Service }) {
+  const save = useSetService<MQTT>(s.id, "mqtt");
+  const e = save.error;
+  const m = s.mqtt;
+  return (
+    <TabForm
+      intro={
+        <>
+          Devices connect to Palisade&apos;s MQTT listeners (<code className={code}>--listen-mqtt</code>, <code className={code}>--listen-mqtts</code>) and Palisade passes them on to this broker. Every packet is checked; a malformed one closes the
+          connection. IP, country and threat intel rules apply before anything is read, and trusted IPs skip them and the CONNECT rate. Logged as <code className={code}>mqtt_*</code>. Leave the broker blank to turn this off.
+        </>
+      }
+      pending={save.isPending}
+      error={e}
+      fields={["broker", "connect_per_min", "max_packet_kib", "keepalive_min", "keepalive_max", "max_inflight"]}
+      onSubmit={(f) =>
+        save.mutate(
+          {
+            broker: str(f, "broker"),
+            default: f.has("default"),
+            connect_per_min: num(f, "connect_per_min"),
+            max_packet_kib: num(f, "max_packet_kib"),
+            keepalive_min: num(f, "keepalive_min"),
+            keepalive_max: num(f, "keepalive_max"),
+            max_inflight: num(f, "max_inflight"),
+          },
+          { onSuccess: saved },
+        )
+      }
+    >
+      <FormRow label="Broker" error={fieldError(e, "broker")} help="tcp://host:1883, or tls://host:8883 to verify the broker's certificate against the system's trusted CAs.">
+        <input name="broker" defaultValue={m.broker} placeholder="tcp://mosquitto:1883" autoComplete="off" className={mono} />
+      </FormRow>
+      <Toggle name="default" label="Default service for plain MQTT and MQTTS without a server name" on={m.default} />
+      <p className={cn(help, "leading-normal")}>MQTTS goes to the service whose host or alias matches the TLS server name. Only one service is the default; saving this one takes it from any other.</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Num name="connect_per_min" label="CONNECTs per minute per client" value={m.connect_per_min} error={e} min={0} max={100000} />
+        <Num name="max_packet_kib" label="Max packet KiB" value={m.max_packet_kib} error={e} min={1} max={16384} />
+        <Num name="keepalive_min" label="Min keep-alive (s)" value={m.keepalive_min} error={e} min={0} max={65535} />
+        <Num name="keepalive_max" label="Max keep-alive (s)" value={m.keepalive_max} error={e} min={0} max={65535} />
+        <Num name="max_inflight" label="Max unacknowledged QoS 1/2 messages" value={m.max_inflight} error={e} min={0} max={65535} />
+      </div>
+      <p className={cn(help, "leading-normal")}>
+        0 is no limit. A CONNECT over the rate or outside the keep-alive range is refused with a CONNACK; with a keep-alive bound set, a client asking for none (0) is refused too. A client must send its CONNECT within 10 seconds.
+      </p>
     </TabForm>
   );
 }

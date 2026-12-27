@@ -334,6 +334,27 @@ type svcSequence struct {
 	Rules string `json:"rules"`
 }
 
+// svcMQTT is the MQTT proxy (issue #406); Broker "" is off.
+type svcMQTT struct {
+	Broker        string `json:"broker"`
+	Default       bool   `json:"default"`
+	ConnectPerMin int    `json:"connect_per_min"`
+	MaxPacketKiB  int    `json:"max_packet_kib"`
+	KeepAliveMin  int    `json:"keepalive_min"`
+	KeepAliveMax  int    `json:"keepalive_max"`
+	MaxInflight   int    `json:"max_inflight"`
+}
+
+// mqttDefaults is what the form starts from while it is off.
+var mqttDefaults = svcMQTT{ConnectPerMin: 60, MaxPacketKiB: 256, KeepAliveMin: 5, KeepAliveMax: 3600, MaxInflight: 100}
+
+func mqttView(m storage.MQTT) svcMQTT {
+	if m.Broker == "" {
+		return mqttDefaults
+	}
+	return svcMQTT(m)
+}
+
 type svcCache struct {
 	Enabled       bool   `json:"enabled"`
 	BySession     bool   `json:"by_session"`
@@ -385,6 +406,7 @@ type serviceJSON struct {
 	Policy      svcPolicy    `json:"policy"`
 	Stuffing    svcStuffing  `json:"stuffing"`
 	WebSocket   svcWebSocket `json:"websocket"`
+	MQTT        svcMQTT      `json:"mqtt"`
 	Sequence    svcSequence  `json:"sequence"`
 	APILearn    bool         `json:"api_learn"`
 	Responses   string       `json:"responses"`
@@ -466,6 +488,7 @@ func serviceToJSON(v ServiceView, admin bool) serviceJSON {
 		Policy:    svcPolicy{cmp.Or(s.Policy.Mode, "off"), nonNil(s.Policy.Methods), nonNil(s.Policy.ContentTypes), s.Policy.MaxBodyKiB},
 		Stuffing:  stuffingView(s.Stuffing),
 		WebSocket: webSocketView(s.WebSocket),
+		MQTT:      mqttView(s.MQTT),
 		Sequence:  svcSequence{cmp.Or(s.Sequence.Mode, "off"), s.Sequence.Rules},
 		APILearn:  s.APILearn,
 		Responses: s.ResponseInspect,
@@ -1352,6 +1375,53 @@ func (h *Handler) SetServiceStuffingJSON(c *echo.Context) error {
 		return fieldError("mode", "Pick off, log or enforce.")
 	}
 	if err := h.db.SetServiceStuffing(s.ID, st); err != nil {
+		return err
+	}
+	return h.applied(c, false)
+}
+
+// SetServiceMQTTJSON answers PUT /api/services/:id/mqtt: the broker the
+// MQTT listeners pass this service's connections to, and their limits
+// (issue #406). An empty broker turns it off.
+func (h *Handler) SetServiceMQTTJSON(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	var v svcMQTT
+	if err := c.Bind(&v); err != nil {
+		return badBody("Send a JSON body.")
+	}
+	v.Broker = strings.TrimSpace(v.Broker)
+	if v.Broker != "" {
+		u, err := neturl.Parse(v.Broker)
+		if err != nil || (u.Scheme != "tcp" && u.Scheme != "tls") || u.Port() == "" || u.Hostname() == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" {
+			return fieldError("broker", "Use tcp://host:port or tls://host:port.")
+		}
+		if err := services.Validate(v.Broker); err != nil {
+			return fieldError("broker", err.Error())
+		}
+		v.Broker = u.Scheme + "://" + u.Host
+		switch {
+		case v.ConnectPerMin < 0 || v.ConnectPerMin > 100000:
+			return fieldError("connect_per_min", "Between 0 and 100000.")
+		case v.MaxPacketKiB < 1 || v.MaxPacketKiB > 16384:
+			return fieldError("max_packet_kib", "Between 1 and 16384 KiB (16 MiB).")
+		case v.KeepAliveMin < 0 || v.KeepAliveMin > 65535:
+			return fieldError("keepalive_min", "Between 0 and 65535 seconds.")
+		case v.KeepAliveMax < 0 || v.KeepAliveMax > 65535:
+			return fieldError("keepalive_max", "Between 0 and 65535 seconds.")
+		case v.KeepAliveMax > 0 && v.KeepAliveMin > v.KeepAliveMax:
+			return fieldError("keepalive_max", "At least the minimum.")
+		case v.MaxInflight < 0 || v.MaxInflight > 65535:
+			return fieldError("max_inflight", "Between 0 and 65535.")
+		}
+	}
+	m := storage.MQTT(v)
+	if m.Broker == "" {
+		m = storage.MQTT{}
+	}
+	if err := h.db.SetServiceMQTT(s.ID, m); err != nil {
 		return err
 	}
 	return h.applied(c, false)
