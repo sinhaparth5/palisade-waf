@@ -14,13 +14,11 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-27
+
 - (#387) healthcheck fails when the WAF listens on 80/443 with a self-signed default cert (no way to skip TLS verification)
 - (#389) Per-service path option to stream large uploads without body inspection (Immich)
 - (#390) Show which CRS rules contributed to a 949110 block
 
-## [3.5.7] - 2026-12-21
-
-- Dependency updates
-
-[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.7...main
-[3.5.7]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.6...v3.5.7
+[Unreleased]: https://github.com/sinhaparth5/palisade-waf/compare/v3.6.0...main
+[3.6.0]: https://github.com/sinhaparth5/palisade-waf/compare/v3.5.7...v3.6.0
