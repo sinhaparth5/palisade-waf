@@ -398,7 +398,7 @@ func TestAPIReadOnlyViews(t *testing.T) {
 	id, err := h.db.InsertRequest(storage.RequestLog{
 		Timestamp: time.Now(), AppName: "shop", RealIP: "203.0.113.7", Method: "GET",
 		Path: "/x", Status: 403, Blocked: true, RuleID: 942100, Action: "blocked",
-		HeadersJSON: `{"Cookie":"[redacted]"}`,
+		HeadersJSON: `{"Cookie":"[redacted]"}`, H2: "2:0|00|0|a,m,p,s",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -411,12 +411,15 @@ func TestAPIReadOnlyViews(t *testing.T) {
 		{"/admin/api/v1/logs", `"total":1`, http.StatusOK},
 		{"/admin/api/v1/logs?ip=203.0.113.7&status=blocked", `"total":1`, http.StatusOK},
 		{"/admin/api/v1/logs?ip=198.51.100.1", `"total":0`, http.StatusOK},
+		{"/admin/api/v1/logs?fp=2:0%7C00%7C0%7Ca,m,p,s", `"total":1`, http.StatusOK},
+		{"/admin/api/v1/logs?fp=nope", `"total":0`, http.StatusOK},
 		{"/admin/api/v1/logs?app=other", `"logs":[]`, http.StatusOK},
 		{"/admin/api/v1/logs?from=2020-01-01T00:00:00Z&limit=10", `"total":1`, http.StatusOK},
 		{"/admin/api/v1/logs?from=yesterday", "RFC 3339", http.StatusBadRequest},
 		{"/admin/api/v1/logs?limit=0", "invalid limit", http.StatusBadRequest},
 		{"/admin/api/v1/logs?offset=-1", "invalid offset", http.StatusBadRequest},
 		{fmt.Sprintf("/admin/api/v1/logs/%d", id), `"[redacted]"`, http.StatusOK},
+		{fmt.Sprintf("/admin/api/v1/logs/%d", id), `"h2":"2:0|00|0|a,m,p,s"`, http.StatusOK},
 		{"/admin/api/v1/logs/999999", "not found", http.StatusNotFound},
 		{"/admin/api/v1/stats", `"BlockedAll":1`, http.StatusOK},
 		{"/admin/api/v1/stats", `"top_blocked_ips":[{"IP":"203.0.113.7","Count":1}]`, http.StatusOK},

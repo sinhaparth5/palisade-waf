@@ -29,7 +29,7 @@ const detail: LogDetail = {
   id: 7, request_id: "abc123", timestamp: "2026-11-24T10:00:00Z", app_name: "shop", real_ip: "198.51.100.7", proxy_ip: "10.0.0.1", country: "NL",
   method: "POST", host: "shop.example", path: "/login", query: "next=%2F", status: 403, blocked: true, rule_id: 942100, action: "waf_blocked",
   user_agent: "sqlmap/1.7", duration_ms: 12, proto: "HTTP/2.0", tls_version: "TLS 1.3", tls_cipher: "TLS_AES_128_GCM_SHA256", tls_sni: "shop.example",
-  asn: 64500, org: "Example Net", ja4: "", visitor_id: "", bot_score: 0, cache_status: "", headers: { "User-Agent": "sqlmap/1.7", Accept: "*/*" },
+  asn: 64500, org: "Example Net", ja4: "", h2: "", visitor_id: "", bot_score: 0, cache_status: "", headers: { "User-Agent": "sqlmap/1.7", Accept: "*/*" },
   has_threat_score: true, threat_score: 42, threat_autoban: 30, threat_bot: 12, threat_asn: 15, threat_geo: 0, threat_ja4: 0,
   proxy_type: "VPN", matched_rules: [],
 };
@@ -105,6 +105,23 @@ describe("logs page", () => {
 
     await user.click(screen.getByRole("link", { name: "Back to live" }));
     expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
+
+  it("filters by a fingerprint from the inspector (#401)", async () => {
+    const h2 = "2:0;4:4194304|1073741824|0|a,m,p,s";
+    const api = mockApi({
+      ...base,
+      [liveList]: { total: 1, logs: [row(7)] },
+      "GET /logs/7": { ...detail, ja4: "t13d1516h2", h2, bot_score: 0 },
+      "GET /api/logs": { total: 1, logs: [row(7)] },
+    });
+    const { user, router } = await renderRoute("/logs");
+    await user.click((await screen.findAllByRole("button", { name: /\/p7/ }))[0]!);
+    await user.click(await screen.findByRole("link", { name: h2 }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ fp: h2, mode: "history" }));
+    await waitFor(() => expect(new URLSearchParams(api.calls("GET /api/logs").at(-1)!.path.split("?")[1]).get("fp")).toBe(h2));
+    expect(screen.getByLabelText("Fingerprint")).toHaveValue(h2);
+    expect(screen.getByRole("link", { name: "Export NDJSON" }).getAttribute("href")).toContain("fp=");
   });
 
   it("opens old HTMX links (status=blocked&mode=history) as history", async () => {

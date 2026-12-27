@@ -31,6 +31,7 @@ import (
 	"palisade/internal/security/challenge"
 	"palisade/internal/security/clamav"
 	"palisade/internal/security/geo"
+	"palisade/internal/security/h2fp"
 	ja4pkg "palisade/internal/security/ja4"
 	"palisade/internal/security/jwtauth"
 	"palisade/internal/security/ratelimit"
@@ -308,6 +309,7 @@ func (h *Handler) Handle(c *echo.Context) error {
 		Org:        org,
 		Query:      r.URL.RawQuery,
 		JA4:        ja4Fp,
+		H2:         h2Fingerprint(r, clientIP),
 		VisitorID:  visitorID,
 		BotScore:   botAnalysis.Score,
 	}
@@ -936,6 +938,7 @@ type reqMeta struct {
 	Org         string
 	Query       string
 	JA4         string
+	H2          string
 	VisitorID   string
 	BotScore    int
 	CacheStatus string
@@ -973,6 +976,7 @@ func (h *Handler) logRequest(r *http.Request, appName, clientIP, country string,
 		ASN:          m.ASN,
 		Org:          m.Org,
 		JA4:          m.JA4,
+		H2:           m.H2,
 		VisitorID:    m.VisitorID,
 		BotScore:     m.BotScore,
 		CacheStatus:  m.CacheStatus,
@@ -1025,6 +1029,7 @@ func (h *Handler) logBlockedMatched(r *http.Request, appName, clientIP, country 
 		ASN:         m.ASN,
 		Org:         m.Org,
 		JA4:         m.JA4,
+		H2:          m.H2,
 		VisitorID:   m.VisitorID,
 		BotScore:    m.BotScore,
 		// Set for a WAF block only.
@@ -1101,6 +1106,7 @@ func (h *Handler) logChallenged(r *http.Request, appName, clientIP string, statu
 		ASN:         m.ASN,
 		Org:         m.Org,
 		JA4:         m.JA4,
+		H2:          m.H2,
 		VisitorID:   m.VisitorID,
 		BotScore:    m.BotScore,
 	})
@@ -1267,6 +1273,16 @@ func tlsFingerprint(r *http.Request) string {
 		}
 	}
 	return ja4pkg.Get(r.RemoteAddr)
+}
+
+// h2Fingerprint returns the client's HTTP/2 fingerprint (issue #401): only
+// for HTTP/2 straight from the client, since behind Cloudflare or a trusted
+// proxy the connection, and so its preface, is the proxy's.
+func h2Fingerprint(r *http.Request, clientIP string) string {
+	if r.ProtoMajor != 2 || socketPeerIP(r.RemoteAddr) != clientIP {
+		return ""
+	}
+	return h2fp.Get(r.RemoteAddr)
 }
 
 func isCloudflareIP(ip string) bool {

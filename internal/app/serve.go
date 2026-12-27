@@ -37,6 +37,7 @@ import (
 	"palisade/internal/security/clamav"
 	"palisade/internal/security/csp"
 	"palisade/internal/security/geo"
+	"palisade/internal/security/h2fp"
 	ja4pkg "palisade/internal/security/ja4"
 	"palisade/internal/security/ratelimit"
 	"palisade/internal/security/threatintel"
@@ -839,7 +840,8 @@ func startTLS(ctx context.Context, s *http.Server, e *echo.Echo, cfg *config.Con
 	}
 	listening("https", tlsLn.Addr())
 	log.Printf("palisade TLS on %s (waf=%v, apps=%d)", tlsLn.Addr(), cfg.WAF.Enabled, appCount)
-	return serveUntil(ctx, s, tls.NewListener(connLimit.Listener(tlsLn), s.TLSConfig), append(servers, s))
+	// h2fp reads the HTTP/2 client preface for its fingerprint (issue #401).
+	return serveUntil(ctx, s, h2fp.Listener(tls.NewListener(connLimit.Listener(tlsLn), s.TLSConfig)), append(servers, s))
 }
 
 // pqcOnly limits c to TLS 1.3 with the post-quantum key exchanges (issue
@@ -853,6 +855,7 @@ func pqcOnly(c *tls.Config) {
 // forgetConn drops the per-connection JA4/geo/ASN entries once a connection ends.
 func forgetConn(remote string) {
 	ja4pkg.Delete(remote)
+	h2fp.Delete(remote)
 	geo.DeleteConn(remote)
 	asn.DeleteConn(remote)
 }

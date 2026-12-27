@@ -11,8 +11,8 @@ const insertRequestSQL = `
 			(ts, app_name, real_ip, proxy_ip, country, method, host, path, query,
 			 status, blocked, rule_id, action, user_agent, duration_ms, headers_json,
 			 request_id, proto, tls_version, tls_cipher, tls_sni, asn_num, org,
-			 ja4, visitor_id, bot_score, cache_status, matched_rules)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			 ja4, visitor_id, bot_score, cache_status, matched_rules, h2_fp)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 func insertRequestArgs(r RequestLog) []any {
 	return []any{
@@ -44,6 +44,7 @@ func insertRequestArgs(r RequestLog) []any {
 		r.BotScore,
 		r.CacheStatus,
 		r.MatchedRules,
+		r.H2,
 	}
 }
 
@@ -119,6 +120,7 @@ type LogDetail struct {
 	ASN         uint
 	Org         string
 	JA4         string
+	H2          string
 	VisitorID   string
 	BotScore    int
 	CacheStatus string
@@ -135,14 +137,14 @@ func (db *DB) GetRequestByID(id int) (*LogDetail, error) {
 		SELECT id, ts, app_name, real_ip, proxy_ip, country, method, host, path, query,
 		       status, blocked, rule_id, action, user_agent, duration_ms, headers_json,
 		       request_id, proto, tls_version, tls_cipher, tls_sni, asn_num, org,
-		       ja4, visitor_id, bot_score, cache_status, matched_rules
+		       ja4, visitor_id, bot_score, cache_status, matched_rules, h2_fp
 		FROM requests WHERE id = ?`, id).Scan(
 		&d.ID, &d.Timestamp, &d.AppName, &d.RealIP, &d.ProxyIP, &d.Country,
 		&d.Method, &d.Host, &d.Path, &d.Query,
 		&d.Status, &blocked, &d.RuleID, &d.Action, &d.UserAgent, &d.Duration,
 		&d.HeadersJSON, &d.RequestID, &d.Proto, &d.TLSVersion, &d.TLSCipher,
 		&d.TLSSNI, &d.ASN, &d.Org, &d.JA4, &d.VisitorID, &d.BotScore, &d.CacheStatus,
-		&d.MatchedRules,
+		&d.MatchedRules, &d.H2,
 	)
 	if err != nil {
 		return nil, err
@@ -406,6 +408,7 @@ type LogFilter struct {
 	AppName     string    // exact match, if non-empty
 	IP          string    // exact real_ip match, if non-empty
 	StatusClass string    // "" | "2xx" | "3xx" | "4xx" | "5xx" | "blocked" | "cache_error"
+	Fingerprint string    // exact JA4 or HTTP/2 fingerprint (issue #401), if non-empty
 	Limit       int
 	Offset      int
 }
@@ -429,6 +432,11 @@ func (f LogFilter) where() (string, []any) {
 	if f.IP != "" {
 		clause += " AND real_ip = ?"
 		args = append(args, f.IP)
+	}
+	if f.Fingerprint != "" {
+		// ponytail: unindexed, so a rare fingerprint scans the window; index ja4/h2_fp if it gets slow
+		clause += " AND (ja4 = ? OR h2_fp = ?)"
+		args = append(args, f.Fingerprint, f.Fingerprint)
 	}
 	switch f.StatusClass {
 	case "2xx":
@@ -687,7 +695,7 @@ func (db *DB) ExportRequests(f LogFilter, fn func(RequestLog) bool) error {
 	where, args := f.where()
 	query := `SELECT id, ts, app_name, real_ip, proxy_ip, country, method, host, path, query,
 	                 status, blocked, rule_id, action, user_agent, duration_ms, headers_json,
-	                 request_id, proto, tls_version, tls_cipher, tls_sni, asn_num, org, ja4, visitor_id, bot_score
+	                 request_id, proto, tls_version, tls_cipher, tls_sni, asn_num, org, ja4, visitor_id, bot_score, h2_fp
 	          FROM requests ` + where + ` ORDER BY ts DESC`
 	rows, err := db.query(query, args...)
 	if err != nil {
@@ -701,7 +709,7 @@ func (db *DB) ExportRequests(f LogFilter, fn func(RequestLog) bool) error {
 			&r.ID, &r.Timestamp, &r.AppName, &r.RealIP, &r.ProxyIP, &r.Country,
 			&r.Method, &r.Host, &r.Path, &r.Query,
 			&r.Status, &blocked, &r.RuleID, &r.Action, &r.UserAgent, &r.Duration, &r.HeadersJSON,
-			&r.RequestID, &r.Proto, &r.TLSVersion, &r.TLSCipher, &r.TLSSNI, &r.ASN, &r.Org, &r.JA4, &r.VisitorID, &r.BotScore,
+			&r.RequestID, &r.Proto, &r.TLSVersion, &r.TLSCipher, &r.TLSSNI, &r.ASN, &r.Org, &r.JA4, &r.VisitorID, &r.BotScore, &r.H2,
 		); err != nil {
 			return err
 		}

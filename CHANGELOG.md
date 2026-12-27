@@ -18,6 +18,7 @@ rather than growing this file forever.
 - (#397) GraphQL guard per service: depth, alias, batch and introspection limits
 - (#400) Detect credential stuffing spread across many IPs by tracking failed logins per username
 - (#398) Learn API endpoints from traffic and export them as an OpenAPI draft
+- (#401) HTTP/2 fingerprint (Akamai format) next to JA4
 
 ## [3.6.1] - 2026-12-27
 

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { labelMono } from "@/components/layout/Page";
 import { Flag } from "@/components/Flag";
@@ -174,7 +175,7 @@ function Detail({ d }: { d: LogDetail }) {
         </div>
       )}
 
-      {(d.bot_score > 0 || d.ja4 || d.visitor_id) && (
+      {(d.bot_score > 0 || d.ja4 || d.h2 || d.visitor_id) && (
         <div className="border-t border-line pt-4">
           <p className={section}>Bot signals</p>
           <Fields className="p-0">
@@ -182,7 +183,10 @@ function Detail({ d }: { d: LogDetail }) {
               {String(d.bot_score || 0)}
             </Field>
             <Field name="JA4" mono>
-              {d.ja4}
+              <Fingerprint fp={d.ja4} />
+            </Field>
+            <Field name="HTTP/2" mono title="Akamai HTTP/2 fingerprint: SETTINGS | WINDOW_UPDATE | PRIORITY | pseudo-header order">
+              <Fingerprint fp={d.h2} />
             </Field>
             <Field name="Visitor" mono>
               {d.visitor_id}
@@ -209,6 +213,16 @@ function Detail({ d }: { d: LogDetail }) {
 
 function Fields({ className, children }: { className?: string; children: ReactNode }) {
   return <dl className={cn("grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3 text-[13px]", className)}>{children}</dl>;
+}
+
+// Fingerprint links to every request that sent the same one.
+function Fingerprint({ fp }: { fp: string }) {
+  if (!fp) return null;
+  return (
+    <Link to="/logs" search={{ fp, mode: "history" }} title="Show requests with this fingerprint" className="text-ink underline decoration-slate-400 underline-offset-2 hover:decoration-ink">
+      {fp}
+    </Link>
+  );
 }
 
 function Field({ name, mono, title, children }: { name: string; mono?: boolean; title?: string; children: ReactNode }) {
