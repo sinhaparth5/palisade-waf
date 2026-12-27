@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -353,18 +354,27 @@ type svcMQTT struct {
 	MaxQoS       int      `json:"max_qos"`
 	MaxLevels    int      `json:"max_levels"`
 	MaxSubs      int      `json:"max_subs"`
+	// Publish limits and payload rules (issue #408).
+	PubPerSec    int                `json:"pub_per_sec"`
+	PubKiBPerSec int                `json:"pub_kib_per_sec"`
+	PayloadRules []mqtt.PayloadRule `json:"payload_rules"`
+	SchemaMode   string             `json:"schema_mode"`
 }
 
 // mqttDefaults is what the form starts from while it is off.
 var mqttDefaults = svcMQTT{ConnectPerMin: 60, MaxPacketKiB: 256, KeepAliveMin: 5, KeepAliveMax: 3600, MaxInflight: 100,
-	ClientIDs: []string{}, RetainTopics: []string{}, MaxQoS: 2, MaxLevels: 8, MaxSubs: 50}
+	ClientIDs: []string{}, RetainTopics: []string{}, MaxQoS: 2, MaxLevels: 8, MaxSubs: 50, PayloadRules: []mqtt.PayloadRule{}, SchemaMode: "off"}
 
 func mqttView(m storage.MQTT) svcMQTT {
 	if m.Broker == "" {
 		return mqttDefaults
 	}
-	return svcMQTT{m.Broker, m.Default, m.ConnectPerMin, m.MaxPacketKiB, m.KeepAliveMin, m.KeepAliveMax, m.MaxInflight,
-		m.Identity, nonNil(strings.Fields(m.ClientIDs)), m.ACLOn, m.ACL, nonNil(strings.Fields(m.RetainTopics)), m.MaxQoS, m.MaxLevels, m.MaxSubs}
+	rules, _ := mqtt.ParsePayloadRules(m.PayloadRules)
+	return svcMQTT{Broker: m.Broker, Default: m.Default, ConnectPerMin: m.ConnectPerMin, MaxPacketKiB: m.MaxPacketKiB,
+		KeepAliveMin: m.KeepAliveMin, KeepAliveMax: m.KeepAliveMax, MaxInflight: m.MaxInflight,
+		Identity: m.Identity, ClientIDs: nonNil(strings.Fields(m.ClientIDs)), ACLOn: m.ACLOn, ACL: m.ACL,
+		RetainTopics: nonNil(strings.Fields(m.RetainTopics)), MaxQoS: m.MaxQoS, MaxLevels: m.MaxLevels, MaxSubs: m.MaxSubs,
+		PubPerSec: m.PubPerSec, PubKiBPerSec: m.PubKiBPerSec, PayloadRules: nonNil(rules), SchemaMode: cmp.Or(m.SchemaMode, "off")}
 }
 
 type svcCache struct {
@@ -1404,6 +1414,7 @@ func (h *Handler) SetServiceMQTTJSON(c *echo.Context) error {
 	if err := c.Bind(&v); err != nil {
 		return badBody("Send a JSON body.")
 	}
+	rules := ""
 	v.Broker = strings.TrimSpace(v.Broker)
 	if v.Broker != "" {
 		u, err := neturl.Parse(v.Broker)
@@ -1437,6 +1448,19 @@ func (h *Handler) SetServiceMQTTJSON(c *echo.Context) error {
 			return fieldError("client_ids", "At most 100 patterns.")
 		case len(v.RetainTopics) > 100:
 			return fieldError("retain_topics", "At most 100 topic filters.")
+		case v.PubPerSec < 0 || v.PubPerSec > 100000:
+			return fieldError("pub_per_sec", "Between 0 and 100000.")
+		case v.PubKiBPerSec < 0 || v.PubKiBPerSec > 1<<20:
+			return fieldError("pub_kib_per_sec", "Between 0 and 1048576 KiB (1 GiB).")
+		}
+		switch v.SchemaMode {
+		case "", "off", "log", "enforce":
+		default:
+			return fieldError("schema_mode", "Pick off, log or enforce.")
+		}
+		for i := range v.PayloadRules {
+			v.PayloadRules[i].Filter = strings.TrimSpace(v.PayloadRules[i].Filter)
+			v.PayloadRules[i].Schema = strings.TrimSpace(v.PayloadRules[i].Schema)
 		}
 		switch v.Identity {
 		case "":
@@ -1464,11 +1488,19 @@ func (h *Handler) SetServiceMQTTJSON(c *echo.Context) error {
 		if _, err := mqtt.ParseACL(v.ACL); err != nil {
 			return fieldError("acl", err.Error())
 		}
+		if len(v.PayloadRules) > 0 {
+			b, _ := json.Marshal(v.PayloadRules)
+			if _, err := mqtt.CompilePayloadRules(string(b)); err != nil {
+				return fieldError("payload_rules", err.Error())
+			}
+			rules = string(b)
+		}
 	}
 	m := storage.MQTT{Broker: v.Broker, Default: v.Default, ConnectPerMin: v.ConnectPerMin, MaxPacketKiB: v.MaxPacketKiB,
 		KeepAliveMin: v.KeepAliveMin, KeepAliveMax: v.KeepAliveMax, MaxInflight: v.MaxInflight,
 		Identity: v.Identity, ClientIDs: strings.Join(v.ClientIDs, "\n"), ACLOn: v.ACLOn, ACL: strings.TrimSpace(v.ACL),
-		RetainTopics: strings.Join(v.RetainTopics, "\n"), MaxQoS: v.MaxQoS, MaxLevels: v.MaxLevels, MaxSubs: v.MaxSubs}
+		RetainTopics: strings.Join(v.RetainTopics, "\n"), MaxQoS: v.MaxQoS, MaxLevels: v.MaxLevels, MaxSubs: v.MaxSubs,
+		PubPerSec: v.PubPerSec, PubKiBPerSec: v.PubKiBPerSec, PayloadRules: rules, SchemaMode: cmp.Or(v.SchemaMode, "off")}
 	if m.Broker == "" {
 		m = storage.MQTT{}
 	}

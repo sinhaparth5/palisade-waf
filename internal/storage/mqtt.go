@@ -23,6 +23,10 @@ type MQTT struct {
 	MaxQoS        int
 	MaxLevels     int
 	MaxSubs       int
+	PubPerSec     int    // PUBLISHes per second per client, 0 = no limit (issue #408)
+	PubKiBPerSec  int    // payload KiB per second per client, 0 = no limit
+	PayloadRules  string // JSON array of mqtt.PayloadRule
+	SchemaMode    string // off, log or enforce: what a payload failing its schema does
 }
 
 // SetServiceMQTT stores a service's settings; Broker "" removes them.
@@ -43,10 +47,12 @@ func (db *DB) SetServiceMQTT(id int, m MQTT) error {
 		}
 	}
 	cols := []string{"broker", "is_default", "connect_per_min", "max_packet_kib", "keepalive_min", "keepalive_max", "max_inflight",
-		"identity", "client_ids", "acl_on", "acl", "retain_topics", "max_qos", "max_levels", "max_subs"}
-	if _, err := tx.ExecContext(context.Background(), upsertUpdate("service_mqtt", append([]string{"service_id"}, cols...), "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?", []string{"service_id"}, cols),
+		"identity", "client_ids", "acl_on", "acl", "retain_topics", "max_qos", "max_levels", "max_subs",
+		"pub_per_sec", "pub_kib_per_sec", "payload_rules", "schema_mode"}
+	if _, err := tx.ExecContext(context.Background(), upsertUpdate("service_mqtt", append([]string{"service_id"}, cols...), "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?", []string{"service_id"}, cols),
 		id, m.Broker, m.Default, m.ConnectPerMin, m.MaxPacketKiB, m.KeepAliveMin, m.KeepAliveMax, m.MaxInflight,
-		m.Identity, m.ClientIDs, m.ACLOn, m.ACL, m.RetainTopics, m.MaxQoS, m.MaxLevels, m.MaxSubs); err != nil {
+		m.Identity, m.ClientIDs, m.ACLOn, m.ACL, m.RetainTopics, m.MaxQoS, m.MaxLevels, m.MaxSubs,
+		m.PubPerSec, m.PubKiBPerSec, m.PayloadRules, m.SchemaMode); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -55,7 +61,8 @@ func (db *DB) SetServiceMQTT(id int, m MQTT) error {
 // ListServiceMQTT returns every stored setting by service id.
 func (db *DB) ListServiceMQTT() (map[int]MQTT, error) {
 	rows, err := db.query(`SELECT service_id, broker, is_default, connect_per_min, max_packet_kib, keepalive_min, keepalive_max, max_inflight,
-		identity, client_ids, acl_on, acl, retain_topics, max_qos, max_levels, max_subs FROM service_mqtt`)
+		identity, client_ids, acl_on, acl, retain_topics, max_qos, max_levels, max_subs,
+		pub_per_sec, pub_kib_per_sec, payload_rules, schema_mode FROM service_mqtt`)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +72,8 @@ func (db *DB) ListServiceMQTT() (map[int]MQTT, error) {
 		var id int
 		var m MQTT
 		if err := rows.Scan(&id, &m.Broker, &m.Default, &m.ConnectPerMin, &m.MaxPacketKiB, &m.KeepAliveMin, &m.KeepAliveMax, &m.MaxInflight,
-			&m.Identity, &m.ClientIDs, &m.ACLOn, &m.ACL, &m.RetainTopics, &m.MaxQoS, &m.MaxLevels, &m.MaxSubs); err != nil {
+			&m.Identity, &m.ClientIDs, &m.ACLOn, &m.ACL, &m.RetainTopics, &m.MaxQoS, &m.MaxLevels, &m.MaxSubs,
+			&m.PubPerSec, &m.PubKiBPerSec, &m.PayloadRules, &m.SchemaMode); err != nil {
 			return nil, err
 		}
 		out[id] = m

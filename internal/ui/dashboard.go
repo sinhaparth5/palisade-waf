@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"palisade/internal/proxy"
 	"palisade/internal/storage"
 	"strconv"
 	"strings"
@@ -122,6 +123,7 @@ func (h *Handler) Dashboard(c *echo.Context) error {
 		"recent":         nonNil(recent),
 		"blocked":        nonNil(blocked),
 		"changes":        nonNil(changes),
+		"mqtt":           proxy.MQTTStats(),
 	})
 }
 

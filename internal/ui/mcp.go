@@ -101,7 +101,7 @@ var mcpTools = []mcpTool{
 		InputSchema: schema(map[string]any{
 			"app":    prop("string", "service name (exact)"),
 			"ip":     prop("string", "client IP (exact)"),
-			"status": prop("string", "2xx, 3xx, 4xx, 5xx, blocked or cache_error"),
+			"status": prop("string", "2xx, 3xx, 4xx, 5xx, blocked, cache_error or mqtt"),
 			"from":   prop("string", "RFC 3339 start time"),
 			"to":     prop("string", "RFC 3339 end time"),
 			"limit":  prop("integer", fmt.Sprintf("rows, 1-%d (default 50)", mcpMaxLogs)),

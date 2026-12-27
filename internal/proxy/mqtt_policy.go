@@ -6,6 +6,10 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/time/rate"
 
 	"palisade/internal/notify/metrics"
 	"palisade/internal/security/mqtt"
@@ -53,6 +57,34 @@ type mqttPolicy struct {
 	aliases   map[int]string      // MQTT 5 topic alias -> topic
 	dropped   map[int]struct{}    // QoS 2 ids refused with a plain PUBREC (3.1.1), until their PUBREL
 	logged    map[string]bool     // reasons already logged on this connection
+	msgs      *rate.Limiter       // PUBLISHes per second, nil = no limit (issue #408)
+	bytes     *rate.Limiter       // payload bytes per second
+	payload   []mqtt.Payload
+	schemaLog bool // a schema failure is logged, not refused
+}
+
+// payloadRules caches compiled payload rules by their stored text, so a
+// fleet reconnecting doesn't compile the same schemas once per device.
+var payloadRules struct {
+	sync.Mutex
+	m map[string][]mqtt.Payload
+}
+
+func compiledPayloadRules(text string) []mqtt.Payload {
+	payloadRules.Lock()
+	defer payloadRules.Unlock()
+	if r, ok := payloadRules.m[text]; ok {
+		return r
+	}
+	r, err := mqtt.CompilePayloadRules(text)
+	if err != nil { // the UI checks them on save
+		log.Printf("mqtt payload rules: %v", err)
+	}
+	if payloadRules.m == nil || len(payloadRules.m) >= 64 { // old texts after edits
+		payloadRules.m = map[string][]mqtt.Payload{}
+	}
+	payloadRules.m[text] = r
+	return r
 }
 
 func newMQTTPolicy(cfg storage.MQTT, c mqtt.Client) *mqttPolicy {
@@ -66,10 +98,23 @@ func newMQTTPolicy(cfg storage.MQTT, c mqtt.Client) *mqttPolicy {
 		p.rules = rules
 		p.retain = strings.Fields(cfg.RetainTopics)
 	}
+	// One second of burst. The broker allows one connection per client id,
+	// so a bucket per connection is a bucket per client id.
+	if cfg.PubPerSec > 0 {
+		p.msgs = rate.NewLimiter(rate.Limit(cfg.PubPerSec), cfg.PubPerSec)
+	}
+	if cfg.PubKiBPerSec > 0 {
+		p.bytes = rate.NewLimiter(rate.Limit(cfg.PubKiBPerSec<<10), max(cfg.PubKiBPerSec<<10, cfg.MaxPacketKiB<<10, mqttDefaultMaxPacket))
+	}
+	if cfg.SchemaMode != "" && cfg.SchemaMode != "off" {
+		p.payload = compiledPayloadRules(cfg.PayloadRules)
+		p.schemaLog = cfg.SchemaMode == "log"
+	}
 	return p
 }
 
-// publish returns why a PUBLISH to topic is refused, "" if it isn't.
+// publish returns why a PUBLISH to topic is refused, "" if it isn't, or
+// "schema:log" when it passes with a payload its schema refuses.
 func (pol *mqttPolicy) publish(topic string, info mqtt.Info) string {
 	switch {
 	case topic == "":
@@ -83,7 +128,31 @@ func (pol *mqttPolicy) publish(topic string, info mqtt.Info) string {
 	case pol.aclOn && !mqtt.AllowPublish(pol.rules, pol.client, topic):
 		return "pub"
 	}
-	return ""
+	note := ""
+	if r := mqtt.CheckPayload(pol.payload, pol.client, topic, info.Payload); r == "schema" && pol.schemaLog {
+		note = "schema:log" // passes, logged
+	} else if r != "" {
+		return r
+	}
+	now := time.Now()
+	if pol.msgs != nil && !pol.msgs.AllowN(now, 1) {
+		return "rate"
+	}
+	if pol.bytes != nil && !pol.bytes.AllowN(now, len(info.Payload)) {
+		return "bytes"
+	}
+	return note
+}
+
+// v5Code is the MQTT 5 reason code a refused PUBLISH is answered with.
+func v5Code(reason string) byte {
+	switch reason {
+	case "rate", "bytes":
+		return mqtt.V5QuotaExceeded
+	case "size", "schema":
+		return mqtt.V5PayloadInvalid
+	}
+	return mqtt.V5NotAuthorized
 }
 
 // subscribe returns why a SUBSCRIBE is refused and the filter, or lowers
@@ -133,14 +202,17 @@ func (p *mqttPipe) permit(hdr mqtt.Header, body []byte, info mqtt.Info) bool {
 			}
 		}
 		reason := pol.publish(topic, info)
-		if reason == "" {
+		if reason == "" || reason == "schema:log" {
+			if reason != "" {
+				p.logOnce(reason, topic, false)
+			}
 			return true
 		}
 		p.refused(reason, topic)
 		switch {
 		case info.QoS == 0: // dropped: QoS 0 has no answer
 		case p.version == 5: // a reason code ends the flow, PUBACK or PUBREC alike
-			p.answer(mqtt.Encode(byte(mqtt.PUBACK+info.QoS-1)<<4, append(id, mqtt.V5NotAuthorized)))
+			p.answer(mqtt.Encode(byte(mqtt.PUBACK+info.QoS-1)<<4, append(id, v5Code(reason))))
 		case info.QoS == 1: // 3.1.1 has no refusal: acknowledge and drop
 			p.answer(mqtt.Encode(mqtt.PUBACK<<4, id))
 		default:
@@ -180,14 +252,23 @@ func (p *mqttPipe) permit(hdr mqtt.Header, body []byte, info mqtt.Info) bool {
 // refused logs the first refusal of each reason on a connection and counts
 // every one: a misconfigured device publishing every second would
 // otherwise fill the log.
-func (p *mqttPipe) refused(reason, topic string) {
+func (p *mqttPipe) refused(reason, topic string) { p.logOnce(reason, topic, true) }
+
+func (p *mqttPipe) logOnce(reason, topic string, blocked bool) {
 	action := "mqtt_acl:" + reason
 	if p.policy.logged[reason] {
 		metrics.MQTTRefused.WithLabelValues(p.m.app, action).Inc()
 		return
 	}
 	p.policy.logged[reason] = true
-	p.m.logTopic(403, true, action, topic)
+	status := 200
+	if blocked {
+		status = 403
+		if reason == "rate" || reason == "bytes" {
+			status = 429
+		}
+	}
+	p.m.logTopic(status, blocked, action, topic)
 }
 
 // answer writes a packet of Palisade's own to the client.

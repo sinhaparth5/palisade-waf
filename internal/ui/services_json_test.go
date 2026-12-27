@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"net/http"
+	"palisade/internal/security/mqtt"
 	"reflect"
 	"strings"
 	"testing"
@@ -291,6 +292,10 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, ClientIDs: []string{"a b"}}, "client_ids"},
 		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, RetainTopics: []string{"a/#/b"}}, "retain_topics"},
 		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, ACLOn: true, ACL: "allow write a"}, "acl"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, PubPerSec: -1}, "pub_per_sec"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, SchemaMode: "block"}, "schema_mode"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, PayloadRules: []mqtt.PayloadRule{{Filter: "a/#/b"}}}, "payload_rules"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, PayloadRules: []mqtt.PayloadRule{{Filter: "a", Schema: "{"}}}, "payload_rules"},
 		{"/websocket", svcWebSocket{Mode: "log"}, "max_message_kib"},
 		{"/websocket", svcWebSocket{Mode: "log", MaxMessageKiB: 16385}, "max_message_kib"},
 		{"/websocket", svcWebSocket{Mode: "log", CRS: true}, "max_message_kib"},
@@ -345,7 +350,8 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/policy", svcPolicy{Mode: "enforce", Methods: []string{"get", "post"}, ContentTypes: []string{"application/json"}, MaxBodyKiB: 1024}},
 		{"/responses", map[string]string{"mode": "block"}},
 		{"/websocket", svcWebSocket{Mode: "enforce", MaxMessageKiB: 256, PerSecond: 20, CRS: true}},
-		{"/mqtt", svcMQTT{" tls://Broker.internal:8883/ ", true, 30, 128, 10, 600, 20, "", []string{"sensor-*", "pump-?"}, true, " allow pub devices/%c/#\n", []string{"devices/+/status"}, 1, 6, 10}},
+		{"/mqtt", svcMQTT{" tls://Broker.internal:8883/ ", true, 30, 128, 10, 600, 20, "", []string{"sensor-*", "pump-?"}, true, " allow pub devices/%c/#\n", []string{"devices/+/status"}, 1, 6, 10,
+			5, 64, []mqtt.PayloadRule{{Filter: " devices/%c/temp ", MaxKiB: 4, Schema: ` {"type":"object"} `}}, "enforce"}},
 		{"/sequence", svcSequence{Mode: "enforce", Rules: "POST /confirm requires GET /cart within 10m"}},
 		{"/stuffing", svcStuffing{Mode: "enforce", UserFields: []string{"email login"}, FailStatus: []int{401}, FailLocation: " /login?error ", UserLimit: 5, WindowMins: 15}},
 	} {
@@ -378,7 +384,8 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	if q := s.Sequence; q != (svcSequence{"enforce", "POST /confirm requires GET /cart within 10m"}) {
 		t.Errorf("sequence = %+v", q)
 	}
-	if m := s.MQTT; !reflect.DeepEqual(m, svcMQTT{"tls://Broker.internal:8883", true, 30, 128, 10, 600, 20, "", []string{"sensor-*", "pump-?"}, true, "allow pub devices/%c/#", []string{"devices/+/status"}, 1, 6, 10}) {
+	if m := s.MQTT; !reflect.DeepEqual(m, svcMQTT{"tls://Broker.internal:8883", true, 30, 128, 10, 600, 20, "", []string{"sensor-*", "pump-?"}, true, "allow pub devices/%c/#", []string{"devices/+/status"}, 1, 6, 10,
+		5, 64, []mqtt.PayloadRule{{Filter: "devices/%c/temp", MaxKiB: 4, Schema: `{"type":"object"}`}}, "enforce"}) {
 		t.Errorf("mqtt = %+v", m)
 	}
 	if w := s.WebSocket; w != (svcWebSocket{"enforce", 256, 20, true}) {

@@ -579,3 +579,15 @@ func TestRenameServiceMovesRules(t *testing.T) {
 		t.Errorf("rename onto a live service: %v, store rows %d", err, count("store"))
 	}
 }
+
+// TestLogFilterMQTT: the "mqtt" status picks the MQTT proxy's rows (issue #408).
+func TestLogFilterMQTT(t *testing.T) {
+	db := openTestDB(t)
+	for _, proto := range []string{"HTTP/1.1", "MQTT/5", "MQTT/3.1.1", "MQTT"} {
+		_, err := db.InsertRequest(RequestLog{Timestamp: time.Now().UTC(), AppName: "a", Method: "CONNECT", Path: "/", Status: 200, Proto: proto})
+		mustNoErr(t, err)
+	}
+	if _, total, err := db.ListRequestsFiltered(LogFilter{StatusClass: "mqtt", Limit: 10}); err != nil || total != 3 {
+		t.Fatalf("mqtt rows = %d, %v", total, err)
+	}
+}

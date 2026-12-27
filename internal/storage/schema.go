@@ -393,7 +393,11 @@ func (db *DB) schemaStatements() []string {
 			retain_topics   TEXT NOT NULL DEFAULT '',
 			max_qos         INTEGER NOT NULL DEFAULT 2,
 			max_levels      INTEGER NOT NULL DEFAULT 0,
-			max_subs        INTEGER NOT NULL DEFAULT 0
+			max_subs        INTEGER NOT NULL DEFAULT 0,
+			pub_per_sec     INTEGER NOT NULL DEFAULT 0,
+			pub_kib_per_sec INTEGER NOT NULL DEFAULT 0,
+			payload_rules   TEXT    NOT NULL DEFAULT '',
+			schema_mode     TEXT    NOT NULL DEFAULT 'off'
 		)`,
 
 		// WebSocket message inspection per service (issue #403).

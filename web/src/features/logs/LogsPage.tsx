@@ -29,6 +29,7 @@ const statuses: [string, string][] = [
   ["4xx", "4xx client error"],
   ["5xx", "5xx server error"],
   ["cache_error", "Cache errors"],
+  ["mqtt", "MQTT only"],
 ];
 
 const btn =

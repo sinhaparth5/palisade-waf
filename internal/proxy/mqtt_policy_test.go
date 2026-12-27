@@ -247,3 +247,97 @@ func TestMQTTClientCert(t *testing.T) {
 		})
 	}
 }
+
+// TestMQTTPayloadRules (issue #408): payload size and schema per topic and
+// the publish rate, refused with MQTT 5 reason codes; a schema in log mode
+// passes and logs once.
+func TestMQTTPayloadRules(t *testing.T) {
+	backend := httptest.NewServer(http.NotFoundHandler())
+	defer backend.Close()
+	h, db, reg := newTestHandlerDB(t, backend)
+	logs := make(chan storage.RequestLog, 100)
+	db.SetWebhookFn(func(l storage.RequestLog) { logs <- l })
+	broker := fakeBroker(t)
+	id := reg.List()[0].ID
+	configure := func(mode string) {
+		if err := db.SetServiceMQTT(id, storage.MQTT{
+			Broker: broker, Default: true, MaxPacketKiB: 4, MaxQoS: 2, PubPerSec: 2, SchemaMode: mode,
+			PayloadRules: `[{"filter":"devices/%c/temp","max_kib":1,"schema":"{\"type\":\"object\",\"required\":[\"c\"]}"}]`,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := reg.Reload(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configure("enforce")
+	addr := mqttServe(t, h, nil)
+	connect := func() mqttClient {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		c := mqttClient{t, conn}
+		c.send(mqttPkt(mqtt.CONNECT, 0, mqttStr("MQTT"), []byte{5, 0xc2, 0, 60, 0}, mqttStr("d1"), mqttStr("alice"), mqttStr("pw")))
+		c.expect([]byte{0x20, 2, 0, 0})
+		if l := nextLog(t, logs); l.Action != "mqtt_connect" || l.Query != "client_id=d1&username=alice" {
+			t.Fatalf("logged %+v", l)
+		}
+		return c
+	}
+	expectLog := func(status int, action string) {
+		t.Helper()
+		if l := nextLog(t, logs); l.Status != status || l.Action != action || l.Query != "client_id=d1&username=alice&topic=devices%2Fd1%2Ftemp" {
+			t.Fatalf("logged %d %s %q, want %d %s", l.Status, l.Action, l.Query, status, action)
+		}
+	}
+	pub0 := func(payload string) []byte {
+		return mqttPkt(mqtt.PUBLISH, 0, mqttStr("devices/d1/temp"), []byte{0}, []byte(payload))
+	}
+	pub1 := func(id byte, payload string) []byte {
+		return mqttPkt(mqtt.PUBLISH, 2, mqttStr("devices/d1/temp"), []byte{0, id, 0}, []byte(payload))
+	}
+
+	c := connect()
+	c.send(pub0(`{"c":1}`))
+	c.expect(pub0(`{"c":1}`))
+	if st := mqttStatsFor(t, "test-svc"); st.Clients != 1 {
+		t.Fatalf("stats %+v", st)
+	}
+	c.send(pub1(3, `{"x":1}`))
+	c.expect([]byte{0x40, 3, 0, 3, mqtt.V5PayloadInvalid})
+	expectLog(403, "mqtt_acl:schema")
+	c.send(pub1(4, string(bytes.Repeat([]byte("a"), 1025))))
+	c.expect([]byte{0x40, 3, 0, 4, mqtt.V5PayloadInvalid})
+	expectLog(403, "mqtt_acl:size")
+	c.send(pub0(`{"c":2}`)) // the second of two per second, then one over
+	c.expect(pub0(`{"c":2}`))
+	c.send(pub1(5, `{"c":3}`))
+	c.expect([]byte{0x40, 3, 0, 5, mqtt.V5QuotaExceeded})
+	expectLog(429, "mqtt_acl:rate")
+
+	configure("log")
+	c = connect()
+	c.send(pub0(`[]`), pub0(`"also bad"`))
+	c.expect(pub0(`[]`))
+	c.expect(pub0(`"also bad"`))
+	expectLog(200, "mqtt_acl:schema:log")
+	select {
+	case l := <-logs:
+		t.Fatalf("logged twice: %+v", l)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func mqttStatsFor(t *testing.T, service string) proxy.MQTTServiceStats {
+	t.Helper()
+	for _, s := range proxy.MQTTStats() {
+		if s.Service == service {
+			return s
+		}
+	}
+	t.Fatalf("no stats for %s in %+v", service, proxy.MQTTStats())
+	return proxy.MQTTServiceStats{}
+}

@@ -281,6 +281,7 @@ type Info struct {
 	PacketID int
 	Topic    string // "" with Alias set: an MQTT 5 topic alias
 	Alias    int
+	Payload  []byte   // PUBLISH, a slice of the body
 	Filters  []Filter // SUBSCRIBE, UNSUBSCRIBE
 }
 
@@ -313,7 +314,8 @@ func Check(h Header, body []byte, version byte) (Info, error) {
 		if r.bad || (p.Topic == "" && p.Alias == 0) || (p.Topic != "" && !validTopic(p.Topic)) {
 			return p, ErrMalformed
 		}
-		return p, nil // the rest is payload
+		p.Payload = r.b
+		return p, nil
 	case PUBACK, PUBREC, PUBREL, PUBCOMP:
 		info := Info{PacketID: r.u16()}
 		if info.PacketID == 0 {
@@ -418,14 +420,16 @@ func Refusal(version, v3, v5 byte) []byte {
 
 // CONNACK codes a refusal uses.
 const (
-	V3Unavailable   = 0x03
-	V3BadClientID   = 0x02
-	V3NotAuthorized = 0x05
-	V5BadClientID   = 0x85
-	V5NotAuthorized = 0x87
-	V5Unavailable   = 0x88
-	V5TooLarge      = 0x95
-	V5ConnRate      = 0x9f // connection rate exceeded
+	V3Unavailable    = 0x03
+	V3BadClientID    = 0x02
+	V3NotAuthorized  = 0x05
+	V5BadClientID    = 0x85
+	V5NotAuthorized  = 0x87
+	V5QuotaExceeded  = 0x97
+	V5PayloadInvalid = 0x99
+	V5Unavailable    = 0x88
+	V5TooLarge       = 0x95
+	V5ConnRate       = 0x9f // connection rate exceeded
 )
 
 // AckID reads the packet id of a PUBACK or PUBCOMP body.
