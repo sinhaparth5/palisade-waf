@@ -626,7 +626,7 @@ func (h *Handler) Handle(c *echo.Context) error {
 			status = http.StatusForbidden
 		}
 		metrics.WAFBlockedTotal.WithLabelValues(appName, result.Action).Inc()
-		h.logBlocked(r, appName, clientIP, country, status, result.RuleID, result.Action, time.Since(start), meta)
+		h.logBlockedMatched(r, appName, clientIP, country, status, result.RuleID, result.Action, result.Matched, time.Since(start), meta)
 		return deny(c, status, "waf_rule", reqID, map[string]any{"error": "request blocked", "rule_id": result.RuleID})
 	}
 	mark("waf")
@@ -900,6 +900,12 @@ func matchedJSON(m []waf.Matched) string {
 }
 
 func (h *Handler) logBlocked(r *http.Request, appName, clientIP, country string, status, ruleID int, reason string, dur time.Duration, m reqMeta) {
+	h.logBlockedMatched(r, appName, clientIP, country, status, ruleID, reason, nil, dur, m)
+}
+
+// logBlockedMatched is logBlocked for a WAF block, with the rules that led to
+// it (issue #395).
+func (h *Handler) logBlockedMatched(r *http.Request, appName, clientIP, country string, status, ruleID int, reason string, matched []waf.Matched, dur time.Duration, m reqMeta) {
 	h.writeLog(storage.RequestLog{
 		Timestamp:   time.Now().UTC(),
 		AppName:     appName,
@@ -927,6 +933,8 @@ func (h *Handler) logBlocked(r *http.Request, appName, clientIP, country string,
 		JA4:         m.JA4,
 		VisitorID:   m.VisitorID,
 		BotScore:    m.BotScore,
+		// Set for a WAF block only.
+		MatchedRules: matchedJSON(matched),
 	})
 }
 

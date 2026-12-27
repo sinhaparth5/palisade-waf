@@ -54,6 +54,15 @@ func TestCRSBaseline(t *testing.T) {
 		{"site .env", "GET", "/app/.env", "", "", true},
 		{"dotfile before dav", "GET", "/.git/config/remote.php/dav/x", "", "", true},
 
+		// Issue #396: a DAV file PUT may declare any type; elsewhere 920420 holds.
+		{"dav put jpeg", "PUT", "/remote.php/dav/files/jane/photo.jpg", "image/jpeg", "\xff\xd8\xff\xe0", false},
+		{"dav put pdf", "PUT", "/remote.php/dav/files/jane/doc.pdf", "application/pdf", "%PDF-1.7", false},
+		{"dav put html", "PUT", "/remote.php/dav/files/jane/site/index.html", "text/html", "<!doctype html><html><body><p>hi</p></body></html>", false},
+		{"webdav put jpeg", "PUT", "/cloud/remote.php/webdav/photo.jpg", "image/jpeg", "\xff\xd8\xff\xe0", false},
+		{"put jpeg outside dav", "PUT", "/api/upload/photo.jpg", "image/jpeg", "\xff\xd8\xff\xe0", true},
+		{"dav post jpeg", "POST", "/remote.php/dav/files/jane/photo.jpg", "image/jpeg", "\xff\xd8\xff\xe0", true},
+		{"dotted prefix put jpeg", "PUT", "/x.y/remote.php/dav/files/jane/photo.jpg", "image/jpeg", "\xff\xd8\xff\xe0", true},
+
 		{"home page", "GET", "/", "", "", false},
 		{"static asset", "GET", "/assets/app.3f9a1c.js", "", "", false},
 		{"search with apostrophe", "GET", "/search?q=O%27Reilly+books", "", "", false},

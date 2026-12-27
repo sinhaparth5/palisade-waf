@@ -262,7 +262,15 @@ SecRule REQUEST_METHOD "@rx ^(?:PUT|PROPFIND|PROPPATCH|REPORT|SEARCH|LOCK)$" "id
 // before /remote.php or /public.php may hold no dot, so a dotfile can't sit
 // in front of the DAV tree; traversal is still 930100/930110's. Other WebDAV
 // servers get a per-service rule exception for 930130.
-const davFilesRule = `SecRule REQUEST_FILENAME "@rx ^[^.]*/(?:remote|public)\.php/(?:web)?dav/" "id:900222,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=930130"`
+//
+// 900223 turns off 920420 (content type not allowed) for PUT under the same
+// trees (issue #396): a file store takes any file, and clients send its real
+// type (image/jpeg, application/pdf, text/html). 920420 runs in phase 1, so
+// this has to load before CRS rather than as a custom rule. The body is
+// still inspected or streamed by its type like any other.
+const davFilesRule = `SecRule REQUEST_FILENAME "@rx ^[^.]*/(?:remote|public)\.php/(?:web)?dav/" "id:900222,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=930130"
+SecRule REQUEST_METHOD "@streq PUT" "id:900223,phase:1,pass,t:none,nolog,chain"
+    SecRule REQUEST_FILENAME "@rx ^[^.]*/(?:remote|public)\.php/(?:web)?dav/" "t:none,ctl:ruleRemoveById=920420"`
 
 // NewWithDirectives is New plus extra directives loaded last, after CRS and
 // any rules dir — the WAF Rules dry-run (issue #8) uses it to compile a

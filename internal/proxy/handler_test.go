@@ -1463,3 +1463,39 @@ func TestResponseInspection(t *testing.T) {
 		t.Error("blocked response marked the backend down")
 	}
 }
+
+// TestWAFBlockLogsMatchedRules: a CRS anomaly block is stored with the rules
+// that added up to it (issue #395), not just 949110.
+func TestWAFBlockLogsMatchedRules(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer backend.Close()
+	h, db, reg := newTestHandlerDB(t, backend)
+	logs := make(chan storage.RequestLog, 10)
+	db.SetWebhookFn(func(l storage.RequestLog) { logs <- l })
+	_ = db.SetServiceBotMode(reg.List()[0].ID, "off")
+	if err := reg.Reload(db); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/.env", nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Accept", "*/*")
+	rec := httptest.NewRecorder()
+	_ = h.Handle(echo.New().NewContext(req, rec))
+	var l storage.RequestLog
+	select {
+	case l = <-logs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no request logged")
+	}
+	if rec.Code != http.StatusForbidden || l.RuleID != 949110 {
+		t.Fatalf("got %d, rule %d", rec.Code, l.RuleID)
+	}
+	d, err := db.GetRequestByID(l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(d.MatchedRules, `"id":930130`) {
+		t.Errorf("matched_rules = %q, want 930130", d.MatchedRules)
+	}
+}
