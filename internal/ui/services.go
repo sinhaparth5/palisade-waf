@@ -42,6 +42,8 @@ type ServiceView struct {
 	OpenAPIMode  string
 	MTLS         storage.ServiceMTLS // zero value when no client CA is stored
 	MCP          storage.ServiceMCP  // zero value when the MCP guard is off
+	GraphQL      storage.ServiceGraphQL
+	HasGraphQL   bool                // a GraphQL guard row exists (on in log or enforce)
 	JWT          storage.ServiceJWT  // zero value when the JWT check is off
 	RateRules    string              // per-path rate limits, "" when none
 	CSP          string              // report-only policy, "" when off
@@ -65,6 +67,7 @@ func (h *Handler) serviceViews() []ServiceView {
 	modes, _ := h.db.ListServiceOpenAPIModes()
 	mtls, _ := h.db.ListServiceMTLS()
 	mcp, _ := h.db.ListServiceMCP()
+	gqls, _ := h.db.ListServiceGraphQL()
 	jwts, _ := h.db.ListServiceJWT()
 	rateRules, _ := h.db.ListServiceRateRules()
 	cspPolicies, _ := h.db.ListServiceCSP()
@@ -78,6 +81,7 @@ func (h *Handler) serviceViews() []ServiceView {
 		s.BackendCA = backendCAs[s.ID]
 		healthy, known := h.registry.IsHealthy(s.Name)
 		out[i] = ServiceView{Service: s, Healthy: healthy, Known: known, CertName: certMap[s.CertID], Health: h.registry.BackendHealth(s.Name), OpenAPIMode: modes[s.ID], MTLS: mtls[s.ID], MCP: mcp[s.ID], JWT: jwts[s.ID], RateRules: rateRules[s.ID], CSP: cspPolicies[s.ID], Scripts: scripts[s.ID]}
+		out[i].GraphQL, out[i].HasGraphQL = gqls[s.ID]
 		exempt, on := cookies[s.ID]
 		out[i].CookiesOn, out[i].CookieExempt = on, strings.Join(exempt, " ")
 		out[i].CSPEnforce, out[i].CSPApproved = cspEnforce[s.ID].Enforce, cspEnforce[s.ID].Approved
@@ -222,6 +226,21 @@ type svcSchema struct {
 	Schema string `json:"schema"`
 }
 
+// svcGraphQL is the GraphQL guard (issue #397). A limit of 0 is no limit.
+type svcGraphQL struct {
+	Mode          string `json:"mode"`
+	Path          string `json:"path"`
+	MaxDepth      int    `json:"max_depth"`
+	MaxAliases    int    `json:"max_aliases"`
+	MaxBatch      int    `json:"max_batch"`
+	MaxFields     int    `json:"max_fields"`
+	Introspection bool   `json:"introspection"`
+}
+
+// graphQLDefaults is what the form starts from: Wallarm's defaults, plus a
+// field cap.
+var graphQLDefaults = svcGraphQL{Mode: "off", MaxDepth: 10, MaxAliases: 5, MaxBatch: 10, MaxFields: 1000}
+
 type svcMCP struct {
 	Mode    string   `json:"mode"`
 	Path    string   `json:"path"`
@@ -311,6 +330,7 @@ type serviceJSON struct {
 	Schema      svcSchema    `json:"schema"`
 	OpenAPIMode string       `json:"openapi_mode"`
 	MCP         svcMCP       `json:"mcp"`
+	GraphQL     svcGraphQL   `json:"graphql"`
 	JWT         svcJWT       `json:"jwt"`
 	CSP         svcCSP       `json:"csp"`
 	Cookies     svcCookies   `json:"cookies"`
@@ -384,6 +404,7 @@ func serviceToJSON(v ServiceView, admin bool) serviceJSON {
 		Schema:      svcSchema{cmp.Or(s.SchemaMode, "off"), s.RequestSchema},
 		OpenAPIMode: cmp.Or(v.OpenAPIMode, "off"),
 		MCP:         svcMCP{cmp.Or(v.MCP.Mode, "off"), v.MCP.Path, lines(v.MCP.Origins), lines(v.MCP.Methods), lines(v.MCP.Tools)},
+		GraphQL:     graphQLView(v),
 		JWT: svcJWT{
 			Mode: cmp.Or(v.JWT.Mode, "off"), JWKSURL: v.JWT.JWKSURL, PublicKey: v.JWT.PublicKey, Issuer: v.JWT.Issuer, Audience: v.JWT.Audience,
 			Algorithms: lines(v.JWT.Algorithms), Prefixes: lines(v.JWT.Prefixes),
@@ -927,6 +948,46 @@ func (h *Handler) SetServiceMCPJSON(c *echo.Context) error {
 		return fieldError("mode", "Pick off, log or enforce.")
 	}
 	if err := h.db.SetServiceMCP(s.ID, m); err != nil {
+		return err
+	}
+	return h.applied(c, true)
+}
+
+func graphQLView(v ServiceView) svcGraphQL {
+	if !v.HasGraphQL {
+		return graphQLDefaults
+	}
+	g := v.GraphQL
+	return svcGraphQL{g.Mode, g.Path, g.MaxDepth, g.MaxAliases, g.MaxBatch, g.MaxFields, g.Introspection}
+}
+
+// SetServiceGraphQLJSON answers PUT /api/services/:id/graphql (issue #397).
+func (h *Handler) SetServiceGraphQLJSON(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	var v svcGraphQL
+	if err := c.Bind(&v); err != nil {
+		return badBody("Send a JSON body.")
+	}
+	v.Path = strings.TrimSpace(v.Path)
+	switch v.Mode {
+	case "log", "enforce":
+		if !strings.HasPrefix(v.Path, "/") || len(v.Path) > 256 {
+			return fieldError("path", "Start the endpoint path with /, e.g. /graphql.")
+		}
+		for name, n := range map[string]int{"max_depth": v.MaxDepth, "max_aliases": v.MaxAliases, "max_batch": v.MaxBatch, "max_fields": v.MaxFields} {
+			if n < 0 || n > 100000 {
+				return fieldError(name, "Use a number from 0 (no limit) to 100000.")
+			}
+		}
+	case "off":
+	default:
+		return fieldError("mode", "Pick off, log or enforce.")
+	}
+	if err := h.db.SetServiceGraphQL(s.ID, storage.ServiceGraphQL{Mode: v.Mode, Path: v.Path, MaxDepth: v.MaxDepth, MaxAliases: v.MaxAliases,
+		MaxBatch: v.MaxBatch, MaxFields: v.MaxFields, Introspection: v.Introspection}); err != nil {
 		return err
 	}
 	return h.applied(c, true)

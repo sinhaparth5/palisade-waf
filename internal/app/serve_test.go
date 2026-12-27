@@ -357,7 +357,7 @@ func TestBuildWAFAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, name := range []string{"plain", "js", "schema", "spec", "mcp", "except", "custom"} {
+	for _, name := range []string{"plain", "js", "schema", "spec", "mcp", "graphql", "except", "custom"} {
 		if err := db.AddService(name, name+".example.com", "", "http://127.0.0.1:1", 0, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -372,6 +372,7 @@ func TestBuildWAFAll(t *testing.T) {
 		db.SetServiceSchema(id["schema"], `{"type":"object"}`, "enforce"),
 		db.SetServiceOpenAPI(id["spec"], "not a spec", "log"), // invalid: logged, engine still built
 		db.SetServiceMCP(id["mcp"], storage.ServiceMCP{Mode: "enforce", Path: "/mcp"}),
+		db.SetServiceGraphQL(id["graphql"], storage.ServiceGraphQL{Mode: "log", Path: "/graphql"}),
 		db.DisableWAFRuleForService("except", 942100, "fp"),
 		db.SaveWAFCustomRule(storage.WAFCustomRule{ServiceName: "custom", Rule: `SecAction "id:1000001,phase:1,pass,nolog"`, Enabled: true}),
 	} {
@@ -383,7 +384,7 @@ func TestBuildWAFAll(t *testing.T) {
 	if err != nil || def == nil {
 		t.Fatalf("buildWAFAll: %v", err)
 	}
-	if _, ok := by["plain"]; ok || len(by) != 6 {
+	if _, ok := by["plain"]; ok || len(by) != 7 {
 		t.Errorf("per-service engines = %d, plain included = %v", len(by), ok)
 	}
 

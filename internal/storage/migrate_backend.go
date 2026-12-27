@@ -40,6 +40,7 @@ var configSteps = []configStep{
 	{"service_openapi", migrateServiceOpenAPITable},
 	{"service_mtls", migrateServiceMTLSTable},
 	{"service_mcp", migrateServiceMCPTable},
+	{"service_graphql", migrateServiceGraphQLTable},
 	{"service_jwt", migrateServiceJWTTable},
 	{"service_rate_rules", migrateServiceRateRulesTable},
 	{"service_backend_ca", migrateServiceBackendCATable},
@@ -533,6 +534,21 @@ func migrateServiceMCPTable(source, target *DB) (int, error) {
 	n := 0
 	for id, m := range guards {
 		if err := target.SetServiceMCP(id, m); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func migrateServiceGraphQLTable(source, target *DB) (int, error) {
+	guards, err := source.ListServiceGraphQL()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for id, g := range guards {
+		if err := target.SetServiceGraphQL(id, g); err != nil {
 			return n, err
 		}
 		n++

@@ -226,7 +226,7 @@ func (db *DB) UpdateService(id int, name, host, prefix, backend string) error {
 }
 
 func (db *DB) RemoveService(id int) error {
-	for _, t := range []string{"service_openapi", "service_mtls", "service_mcp", "service_jwt", "service_rate_rules", "service_gate", "service_csp", "csp_scripts", "service_cookie_policy", "service_request_policy", "csp_approved", "service_csp_enforce", "service_backend_ca"} {
+	for _, t := range []string{"service_openapi", "service_mtls", "service_mcp", "service_graphql", "service_jwt", "service_rate_rules", "service_gate", "service_csp", "csp_scripts", "service_cookie_policy", "service_request_policy", "csp_approved", "service_csp_enforce", "service_backend_ca"} {
 		if _, err := db.exec(`DELETE FROM `+t+` WHERE service_id = ?`, id); err != nil {
 			return err
 		}
@@ -507,6 +507,46 @@ func (db *DB) ListServiceMCP() (map[int]ServiceMCP, error) {
 			return nil, err
 		}
 		out[id] = m
+	}
+	return out, rows.Err()
+}
+
+// ServiceGraphQL is a service's GraphQL guard (issue #397), see
+// waf.GraphQLConfig.
+type ServiceGraphQL struct {
+	Mode                                      string // "off", "log" or "enforce"
+	Path                                      string
+	MaxDepth, MaxAliases, MaxBatch, MaxFields int
+	Introspection                             bool
+}
+
+// SetServiceGraphQL stores a service's GraphQL guard; mode "off" removes it.
+func (db *DB) SetServiceGraphQL(id int, g ServiceGraphQL) error {
+	if g.Mode != "log" && g.Mode != "enforce" {
+		_, err := db.exec(`DELETE FROM service_graphql WHERE service_id = ?`, id)
+		return err
+	}
+	cols := []string{"mode", "path", "max_depth", "max_aliases", "max_batch", "max_fields", "introspection"}
+	_, err := db.exec(upsertUpdate("service_graphql", append([]string{"service_id"}, cols...), "?, ?, ?, ?, ?, ?, ?, ?", []string{"service_id"}, cols),
+		id, g.Mode, g.Path, g.MaxDepth, g.MaxAliases, g.MaxBatch, g.MaxFields, g.Introspection)
+	return err
+}
+
+// ListServiceGraphQL returns every service's GraphQL guard by service id.
+func (db *DB) ListServiceGraphQL() (map[int]ServiceGraphQL, error) {
+	rows, err := db.query(`SELECT service_id, mode, path, max_depth, max_aliases, max_batch, max_fields, introspection FROM service_graphql`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]ServiceGraphQL{}
+	for rows.Next() {
+		var id int
+		var g ServiceGraphQL
+		if err := rows.Scan(&id, &g.Mode, &g.Path, &g.MaxDepth, &g.MaxAliases, &g.MaxBatch, &g.MaxFields, &g.Introspection); err != nil {
+			return nil, err
+		}
+		out[id] = g
 	}
 	return out, rows.Err()
 }

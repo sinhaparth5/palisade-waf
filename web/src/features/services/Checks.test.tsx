@@ -75,6 +75,22 @@ describe("services: request and response checks", () => {
     await vi.waitFor(() => expect(api.calls("PUT /api/services/1/mcp")[0]?.json).toEqual({ mode: "log", path: "/mcp", origins: [], methods: ["initialize", "tools/call"], tools: [] }));
   });
 
+  it("saves the GraphQL guard from its defaults", async () => {
+    const api = mockApi({ ...base([svc()]), "GET /api/services/1/openapi": reply(200, { mode: "off", spec: "" }), "PUT /api/services/1/graphql": reply(204) });
+    const { user } = await renderRoute("/services");
+    const d = await openEdit(user);
+    await user.click(d.getByRole("tab", { name: "Requests" }));
+    const g = form(d, "GraphQL guard");
+    await user.type(g.getByLabelText("Endpoint path (after the service prefix)"), "/graphql");
+    await user.clear(g.getByLabelText("Max depth"));
+    await user.type(g.getByLabelText("Max depth"), "7");
+    await user.selectOptions(g.getByLabelText("Mode"), "enforce");
+    await user.click(g.getByRole("button", { name: /Save/ }));
+    await vi.waitFor(() =>
+      expect(api.calls("PUT /api/services/1/graphql")[0]?.json).toEqual({ mode: "enforce", path: "/graphql", max_depth: 7, max_aliases: 5, max_batch: 10, max_fields: 1000, introspection: false }),
+    );
+  });
+
   it("approves script sources, warns about new ones and returns to report-only", async () => {
     const api = mockApi({
       ...base([

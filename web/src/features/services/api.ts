@@ -25,6 +25,7 @@ export type Gate = {
 };
 export type Uploads = { large_js: boolean; multipart_mb: number; malware_scan: "" | "log" | "block"; stream_paths: string };
 export type MCP = { mode: Mode3; path: string; origins: string[]; methods: string[]; tools: string[] };
+export type GraphQL = { mode: Mode3; path: string; max_depth: number; max_aliases: number; max_batch: number; max_fields: number; introspection: boolean };
 export type JWT = { mode: Mode3; jwks_url: string; public_key: string; issuer: string; audience: string; algorithms: string[]; prefixes: string[] };
 export type CSPScript = { origin: string; page: string; first_seen: string };
 export type CSP = { mode: "off" | "report" | "enforce"; policy: string; scripts?: CSPScript[]; approved: string[]; recent?: boolean; full?: boolean };
@@ -50,6 +51,7 @@ export type Service = {
   schema: { mode: Mode3; schema: string };
   openapi_mode: Mode3;
   mcp: MCP;
+  graphql: GraphQL;
   jwt: JWT;
   csp: CSP;
   cookies: { enabled: boolean; exempt: string[] };

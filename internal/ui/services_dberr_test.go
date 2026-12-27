@@ -21,6 +21,7 @@ var serviceTabRoutes = []struct {
 	{http.MethodPut, "/schema", svcSchema{Mode: "off"}},
 	{http.MethodPut, "/openapi", svcOpenAPI{Mode: "off"}},
 	{http.MethodPut, "/mcp", svcMCP{Mode: "off"}},
+	{http.MethodPut, "/graphql", svcGraphQL{Mode: "off"}},
 	{http.MethodPut, "/jwt", svcJWT{Mode: "off"}},
 	{http.MethodPut, "/csp", svcCSP{Mode: "off"}},
 	{http.MethodPut, "/cookies", svcCookies{Enabled: true}},

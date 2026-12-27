@@ -15,6 +15,7 @@ rather than growing this file forever.
 ## [Unreleased]
 
 - (#399) Rate limit by header, cookie or JWT subject, not only by IP
+- (#397) GraphQL guard per service: depth, alias, batch and introspection limits
 
 ## [3.6.1] - 2026-12-27
 
