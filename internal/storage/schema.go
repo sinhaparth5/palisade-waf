@@ -385,7 +385,15 @@ func (db *DB) schemaStatements() []string {
 			max_packet_kib  INTEGER NOT NULL DEFAULT 0,
 			keepalive_min   INTEGER NOT NULL DEFAULT 0,
 			keepalive_max   INTEGER NOT NULL DEFAULT 0,
-			max_inflight    INTEGER NOT NULL DEFAULT 0
+			max_inflight    INTEGER NOT NULL DEFAULT 0,
+			identity        TEXT NOT NULL DEFAULT '',
+			client_ids      TEXT NOT NULL DEFAULT '',
+			acl_on          INTEGER NOT NULL DEFAULT 0,
+			acl             TEXT NOT NULL DEFAULT '',
+			retain_topics   TEXT NOT NULL DEFAULT '',
+			max_qos         INTEGER NOT NULL DEFAULT 2,
+			max_levels      INTEGER NOT NULL DEFAULT 0,
+			max_subs        INTEGER NOT NULL DEFAULT 0
 		)`,
 
 		// WebSocket message inspection per service (issue #403).

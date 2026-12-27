@@ -43,7 +43,7 @@ func mqttConnect(clientID string, keepAlive int) []byte {
 }
 
 // fakeBroker answers CONNECT, SUBSCRIBE and PINGREQ, echoes QoS 0
-// PUBLISHes and never acknowledges QoS 1 ones.
+// PUBLISHes (retain flag and all) and never acknowledges QoS 1 ones.
 func fakeBroker(t *testing.T) string {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -67,12 +67,17 @@ func fakeBroker(t *testing.T) string {
 					switch h.Type {
 					case mqtt.CONNECT:
 						_, _ = c.Write([]byte{0x20, 2, 0, 0})
-					case mqtt.SUBSCRIBE:
-						_, _ = c.Write(mqttPkt(mqtt.SUBACK, 0, body[:2], []byte{0}))
+					case mqtt.SUBSCRIBE: // grant the QoS asked for
+						info, _ := mqtt.Check(h, body, 4)
+						ack := append([]byte{}, body[:2]...)
+						for _, f := range info.Filters {
+							ack = append(ack, body[f.Opt]&3)
+						}
+						_, _ = c.Write(mqttPkt(mqtt.SUBACK, 0, ack))
 					case mqtt.PINGREQ:
 						_, _ = c.Write([]byte{0xd0, 0})
 					case mqtt.PUBLISH:
-						if h.Flags == 0 {
+						if h.Flags&6 == 0 {
 							_, _ = c.Write(append(h.Raw, body...))
 						}
 					}
@@ -124,7 +129,7 @@ func TestMQTTProxy(t *testing.T) {
 		{"bad filter", ok, mqttConnect("dev-1", 60), connack, [][]byte{mqttPkt(mqtt.SUBSCRIBE, 2, []byte{0, 1}, mqttStr("a/#/b"), []byte{0})}, nil, []string{"mqtt_connect", "mqtt_malformed:subscribe"}},
 		{"too large", ok, mqttConnect("dev-1", 60), connack, [][]byte{mqttPkt(mqtt.PUBLISH, 0, mqttStr("t"), make([]byte, 2000))}, nil, []string{"mqtt_connect", "mqtt_violation:packet_size"}},
 		{"keepalive", storage.MQTT{Broker: broker, Default: true, MaxPacketKiB: 1, KeepAliveMin: 10}, mqttConnect("dev-1", 0), []byte{0x20, 2, 0, 5}, nil, nil, []string{"mqtt_refused:keepalive"}},
-		{"inflight", storage.MQTT{Broker: broker, Default: true, MaxPacketKiB: 1, MaxInflight: 2}, mqttConnect("dev-1", 60), connack, [][]byte{qos1(1), qos1(2), qos1(3)}, nil, []string{"mqtt_connect", "mqtt_violation:inflight"}},
+		{"inflight", storage.MQTT{Broker: broker, Default: true, MaxPacketKiB: 1, MaxInflight: 2, MaxQoS: 2}, mqttConnect("dev-1", 60), connack, [][]byte{qos1(1), qos1(2), qos1(3)}, nil, []string{"mqtt_connect", "mqtt_violation:inflight"}},
 		{"connect rate", storage.MQTT{Broker: broker, Default: true, MaxPacketKiB: 1, ConnectPerMin: 1}, mqttConnect("dev-1", 60), connack, nil, nil, []string{"mqtt_connect"}},
 		{"connect rate again", storage.MQTT{Broker: broker, Default: true, MaxPacketKiB: 1, ConnectPerMin: 1}, mqttConnect("dev-1", 60), []byte{0x20, 2, 0, 3}, nil, nil, []string{"mqtt_refused:connect_rate"}},
 	} {
@@ -237,7 +242,7 @@ func TestMQTTMosquitto(t *testing.T) {
 	backend := httptest.NewServer(http.NotFoundHandler())
 	defer backend.Close()
 	h, db, reg := newTestHandlerDB(t, backend)
-	if err := db.SetServiceMQTT(reg.List()[0].ID, storage.MQTT{Broker: "tcp://" + addr, Default: true, MaxPacketKiB: 256, MaxInflight: 1}); err != nil {
+	if err := db.SetServiceMQTT(reg.List()[0].ID, storage.MQTT{Broker: "tcp://" + addr, Default: true, MaxPacketKiB: 256, MaxInflight: 1, MaxQoS: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if err := reg.Reload(db); err != nil {

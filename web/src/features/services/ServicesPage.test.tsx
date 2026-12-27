@@ -97,6 +97,10 @@ describe("services page", () => {
     await user.type(d.getByLabelText("Broker"), "tcp://mosquitto:1883");
     await user.clear(d.getByLabelText("Max packet KiB"));
     await user.type(d.getByLabelText("Max packet KiB"), "64");
+    await user.type(d.getByLabelText("Client ids, one pattern per line"), "sensor-*");
+    await user.click(d.getByLabelText(/Topic rules: deny/));
+    await user.type(d.getByLabelText("Topic rules"), "allow pub devices/%c/#");
+    await user.selectOptions(d.getByLabelText("Max QoS"), "1");
     await user.click(d.getByRole("button", { name: /Save/ }));
     await vi.waitFor(() => expect(api.calls("PUT /api/services/1/mqtt")).toHaveLength(2));
     expect(api.calls("PUT /api/services/1/mqtt")[1]!.json).toEqual({
@@ -107,6 +111,14 @@ describe("services page", () => {
       keepalive_min: 5,
       keepalive_max: 3600,
       max_inflight: 100,
+      identity: "",
+      client_ids: ["sensor-*"],
+      acl_on: true,
+      acl: "allow pub devices/%c/#",
+      retain_topics: [],
+      max_qos: 1,
+      max_levels: 8,
+      max_subs: 50,
     });
   });
 

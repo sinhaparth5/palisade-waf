@@ -187,6 +187,38 @@ func (r *reader) varint() int {
 	return 0
 }
 
+// publishProps reads a PUBLISH's MQTT 5 properties and returns its topic
+// alias, 0 if none. An unknown property id is malformed.
+func (r *reader) publishProps() int {
+	p := &reader{b: r.n(r.varint())}
+	alias := 0
+	for len(p.b) > 0 && !p.bad {
+		switch id := p.varint(); id {
+		case 0x01:
+			p.n(1)
+		case 0x02:
+			p.n(4)
+		case 0x23:
+			if alias = p.u16(); alias == 0 {
+				p.bad = true
+			}
+		case 0x03, 0x08, 0x09:
+			p.binary()
+		case 0x0b:
+			p.varint()
+		case 0x26:
+			p.binary()
+			p.binary()
+		default:
+			p.bad = true
+		}
+	}
+	if p.bad {
+		r.bad = true
+	}
+	return alias
+}
+
 // props skips MQTT 5 properties.
 func (r *reader) props(v byte) {
 	if v == 5 {
@@ -242,20 +274,30 @@ func ParseConnect(body []byte) (Connect, error) {
 	return c, r.done()
 }
 
-// Publish is what the proxy needs from a client's PUBLISH.
-type Publish struct {
-	QoS      byte
+// Info is what the proxy needs from a client's packet.
+type Info struct {
+	QoS      byte // PUBLISH
+	Retain   bool
 	PacketID int
-	Topic    string
+	Topic    string // "" with Alias set: an MQTT 5 topic alias
+	Alias    int
+	Filters  []Filter // SUBSCRIBE, UNSUBSCRIBE
 }
 
-// Check validates a packet a client sent after its CONNECT. For a PUBLISH it
-// returns the topic, QoS and packet id.
-func Check(h Header, body []byte, version byte) (Publish, error) {
+// Filter is one topic filter of a SUBSCRIBE or UNSUBSCRIBE.
+type Filter struct {
+	Topic string
+	Opt   int // index of its options byte in the body; -1 in an UNSUBSCRIBE
+}
+
+// Check validates a packet a client sent after its CONNECT and returns what
+// the ACL needs from a PUBLISH, SUBSCRIBE or UNSUBSCRIBE and the packet id
+// of an acknowledgement.
+func Check(h Header, body []byte, version byte) (Info, error) {
 	r := &reader{b: body}
 	switch h.Type {
 	case PUBLISH:
-		p := Publish{QoS: h.Flags >> 1 & 3, Topic: r.str()}
+		p := Info{QoS: h.Flags >> 1 & 3, Retain: h.Flags&1 != 0, Topic: r.str()}
 		if p.QoS == 0 && h.Flags&8 != 0 { // DUP on QoS 0
 			return p, ErrMalformed
 		}
@@ -264,15 +306,18 @@ func Check(h Header, body []byte, version byte) (Publish, error) {
 				return p, ErrMalformed
 			}
 		}
-		r.props(version)
+		if version == 5 {
+			p.Alias = r.publishProps()
+		}
 		// An empty topic is a topic alias in MQTT 5.
-		if r.bad || (p.Topic == "" && version < 5) || (p.Topic != "" && !validTopic(p.Topic)) {
+		if r.bad || (p.Topic == "" && p.Alias == 0) || (p.Topic != "" && !validTopic(p.Topic)) {
 			return p, ErrMalformed
 		}
 		return p, nil // the rest is payload
 	case PUBACK, PUBREC, PUBREL, PUBCOMP:
-		if r.u16() == 0 {
-			return Publish{}, ErrMalformed
+		info := Info{PacketID: r.u16()}
+		if info.PacketID == 0 {
+			return info, ErrMalformed
 		}
 		if version == 5 && len(r.b) > 0 {
 			r.byte()
@@ -280,26 +325,31 @@ func Check(h Header, body []byte, version byte) (Publish, error) {
 				r.props(version)
 			}
 		}
+		return info, r.done()
 	case SUBSCRIBE, UNSUBSCRIBE:
-		if r.u16() == 0 {
-			return Publish{}, ErrMalformed
+		info := Info{PacketID: r.u16()}
+		if info.PacketID == 0 {
+			return info, ErrMalformed
 		}
 		r.props(version)
 		if r.bad || len(r.b) == 0 {
-			return Publish{}, ErrMalformed
+			return info, ErrMalformed
 		}
 		for len(r.b) > 0 {
-			f := r.str()
+			f := Filter{Topic: r.str(), Opt: -1}
 			if h.Type == SUBSCRIBE {
+				f.Opt = len(body) - len(r.b)
 				opt := r.byte()
 				if opt&3 == 3 || (version < 5 && opt > 2) || (version == 5 && (opt&0xc0 != 0 || opt>>4&3 == 3)) {
-					return Publish{}, ErrMalformed
+					return info, ErrMalformed
 				}
 			}
-			if r.bad || !ValidFilter(f) {
-				return Publish{}, ErrMalformed
+			if r.bad || !ValidFilter(f.Topic) {
+				return info, ErrMalformed
 			}
+			info.Filters = append(info.Filters, f)
 		}
+		return info, nil
 	case PINGREQ:
 	case DISCONNECT:
 		if version == 5 && len(r.b) > 0 {
@@ -310,7 +360,7 @@ func Check(h Header, body []byte, version byte) (Publish, error) {
 		}
 	case AUTH:
 		if version < 5 {
-			return Publish{}, ErrMalformed
+			return Info{}, ErrMalformed
 		}
 		if len(r.b) > 0 {
 			r.byte()
@@ -319,9 +369,9 @@ func Check(h Header, body []byte, version byte) (Publish, error) {
 			}
 		}
 	default: // CONNECT again, or a packet only a server sends
-		return Publish{}, ErrMalformed
+		return Info{}, ErrMalformed
 	}
-	return Publish{}, r.done()
+	return Info{}, r.done()
 }
 
 // FromServer reports whether a broker may send packet type t.
@@ -369,7 +419,9 @@ func Refusal(version, v3, v5 byte) []byte {
 // CONNACK codes a refusal uses.
 const (
 	V3Unavailable   = 0x03
+	V3BadClientID   = 0x02
 	V3NotAuthorized = 0x05
+	V5BadClientID   = 0x85
 	V5NotAuthorized = 0x87
 	V5Unavailable   = 0x88
 	V5TooLarge      = 0x95
@@ -388,3 +440,19 @@ var typeNames = [16]string{"reserved", "connect", "connack", "publish", "puback"
 
 // TypeName names a packet type for logs and metric labels.
 func TypeName(t byte) string { return typeNames[t&0x0f] }
+
+// Encode builds a packet from its first byte and body.
+func Encode(first byte, body []byte) []byte {
+	out := []byte{first}
+	for n := len(body); ; {
+		c := byte(n % 128)
+		if n /= 128; n > 0 {
+			c |= 0x80
+		}
+		out = append(out, c)
+		if n == 0 {
+			break
+		}
+	}
+	return append(out, body...)
+}

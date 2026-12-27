@@ -285,6 +285,12 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883"}, "max_packet_kib"},
 		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, KeepAliveMin: 60, KeepAliveMax: 30}, "keepalive_max"},
 		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, ConnectPerMin: -1}, "connect_per_min"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, MaxQoS: 3}, "max_qos"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, Identity: "cert"}, "identity"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, Identity: "psk"}, "identity"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, ClientIDs: []string{"a b"}}, "client_ids"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, RetainTopics: []string{"a/#/b"}}, "retain_topics"},
+		{"/mqtt", svcMQTT{Broker: "tcp://broker:1883", MaxPacketKiB: 256, ACLOn: true, ACL: "allow write a"}, "acl"},
 		{"/websocket", svcWebSocket{Mode: "log"}, "max_message_kib"},
 		{"/websocket", svcWebSocket{Mode: "log", MaxMessageKiB: 16385}, "max_message_kib"},
 		{"/websocket", svcWebSocket{Mode: "log", CRS: true}, "max_message_kib"},
@@ -320,7 +326,7 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	if st := env.services(t, env.session)[0].Stuffing; !reflect.DeepEqual(st, stuffingDefaults) {
 		t.Errorf("stuffing before any save = %+v, want the defaults", st)
 	}
-	if m := env.services(t, env.session)[0].MQTT; m != mqttDefaults {
+	if m := env.services(t, env.session)[0].MQTT; !reflect.DeepEqual(m, mqttDefaults) {
 		t.Errorf("mqtt before any save = %+v, want the defaults", m)
 	}
 	if w := env.services(t, env.session)[0].WebSocket; w != webSocketDefaults {
@@ -339,7 +345,7 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/policy", svcPolicy{Mode: "enforce", Methods: []string{"get", "post"}, ContentTypes: []string{"application/json"}, MaxBodyKiB: 1024}},
 		{"/responses", map[string]string{"mode": "block"}},
 		{"/websocket", svcWebSocket{Mode: "enforce", MaxMessageKiB: 256, PerSecond: 20, CRS: true}},
-		{"/mqtt", svcMQTT{" tls://Broker.internal:8883/ ", true, 30, 128, 10, 600, 20}},
+		{"/mqtt", svcMQTT{" tls://Broker.internal:8883/ ", true, 30, 128, 10, 600, 20, "", []string{"sensor-*", "pump-?"}, true, " allow pub devices/%c/#\n", []string{"devices/+/status"}, 1, 6, 10}},
 		{"/sequence", svcSequence{Mode: "enforce", Rules: "POST /confirm requires GET /cart within 10m"}},
 		{"/stuffing", svcStuffing{Mode: "enforce", UserFields: []string{"email login"}, FailStatus: []int{401}, FailLocation: " /login?error ", UserLimit: 5, WindowMins: 15}},
 	} {
@@ -372,7 +378,7 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	if q := s.Sequence; q != (svcSequence{"enforce", "POST /confirm requires GET /cart within 10m"}) {
 		t.Errorf("sequence = %+v", q)
 	}
-	if m := s.MQTT; m != (svcMQTT{"tls://Broker.internal:8883", true, 30, 128, 10, 600, 20}) {
+	if m := s.MQTT; !reflect.DeepEqual(m, svcMQTT{"tls://Broker.internal:8883", true, 30, 128, 10, 600, 20, "", []string{"sensor-*", "pump-?"}, true, "allow pub devices/%c/#", []string{"devices/+/status"}, 1, 6, 10}) {
 		t.Errorf("mqtt = %+v", m)
 	}
 	if w := s.WebSocket; w != (svcWebSocket{"enforce", 256, 20, true}) {
