@@ -35,7 +35,9 @@ export function RateLimitTab({ s }: { s: Service }) {
         help={
           <>
             One <span className="font-mono">METHOD /path rate burst</span> per line. <span className="font-mono">*</span> matches any method; the path is a prefix and the longest match wins. Rate is{" "}
-            <span className="font-mono">N/s</span>, <span className="font-mono">N/m</span> or <span className="font-mono">N/h</span> per client.
+            <span className="font-mono">N/s</span>, <span className="font-mono">N/m</span> or <span className="font-mono">N/h</span> per client IP. Add{" "}
+            <span className="font-mono">key=header:X-Api-Key</span>, <span className="font-mono">key=cookie:session</span> or <span className="font-mono">key=jwt:sub</span> to count per that value instead; without it a request
+            counts per IP. Use a header or cookie your backend checks, since a client can change it.
           </>
         }
       >

@@ -14,6 +14,8 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+- (#399) Rate limit by header, cookie or JWT subject, not only by IP
+
 ## [3.6.1] - 2026-12-27
 
 - (#395) matched_rules is always empty for WAF blocks
