@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -274,6 +275,13 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/policy", svcPolicy{Mode: "enforce", ContentTypes: []string{"json"}}, "content_types"},
 		{"/policy", svcPolicy{Mode: "log", MaxBodyKiB: -1}, "max_body_kib"},
 		{"/responses", map[string]string{"mode": "redact"}, "mode"},
+		{"/stuffing", svcStuffing{Mode: "block"}, "mode"},
+		{"/stuffing", svcStuffing{Mode: "log", UserFields: []string{"user;name"}, FailStatus: []int{401}, UserLimit: 5, WindowMins: 10}, "user_fields"},
+		{"/stuffing", svcStuffing{Mode: "log", FailStatus: []int{99}, UserLimit: 5, WindowMins: 10}, "fail_status"},
+		{"/stuffing", svcStuffing{Mode: "log", UserLimit: 5, WindowMins: 10}, "fail_status"},
+		{"/stuffing", svcStuffing{Mode: "log", FailLocation: "/a\nb", UserLimit: 5, WindowMins: 10}, "fail_location"},
+		{"/stuffing", svcStuffing{Mode: "log", FailStatus: []int{401}, WindowMins: 10}, "user_limit"},
+		{"/stuffing", svcStuffing{Mode: "log", FailStatus: []int{401}, UserLimit: 5}, "window_mins"},
 	} {
 		var got jsonError
 		if rec := env.doJSON(env.session, http.MethodPut, svc+tc.path, tc.body, &got); rec.Code != http.StatusBadRequest || got.Fields[tc.field] == "" {
@@ -292,6 +300,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	if g := env.services(t, env.session)[0].GraphQL; g != graphQLDefaults {
 		t.Errorf("graphql before any save = %+v, want the defaults", g)
 	}
+	if st := env.services(t, env.session)[0].Stuffing; !reflect.DeepEqual(st, stuffingDefaults) {
+		t.Errorf("stuffing before any save = %+v, want the defaults", st)
+	}
 	for _, tc := range []struct {
 		path string
 		body any
@@ -304,6 +315,7 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/cookies", svcCookies{true, []string{"csrftoken, theme"}}},
 		{"/policy", svcPolicy{Mode: "enforce", Methods: []string{"get", "post"}, ContentTypes: []string{"application/json"}, MaxBodyKiB: 1024}},
 		{"/responses", map[string]string{"mode": "block"}},
+		{"/stuffing", svcStuffing{Mode: "enforce", UserFields: []string{"email login"}, FailStatus: []int{401}, FailLocation: " /login?error ", UserLimit: 5, WindowMins: 15}},
 	} {
 		if rec := env.doJSON(env.session, http.MethodPut, svc+tc.path, tc.body, nil); rec.Code != http.StatusNoContent {
 			t.Fatalf("%s: %d %s", tc.path, rec.Code, rec.Body)
@@ -327,6 +339,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	}
 	if p := s.Policy; p.Mode != "enforce" || p.Methods[0] != "GET" || p.MaxBodyKiB != 1024 {
 		t.Errorf("policy = %+v", p)
+	}
+	if st := s.Stuffing; !reflect.DeepEqual(st, svcStuffing{"enforce", []string{"email", "login"}, []int{401}, "/login?error", 5, 0, 15}) {
+		t.Errorf("stuffing = %+v", st)
 	}
 	if s.Responses != "block" {
 		t.Errorf("responses = %q", s.Responses)

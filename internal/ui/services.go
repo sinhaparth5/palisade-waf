@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/labstack/echo/v5"
 )
@@ -286,6 +287,27 @@ type svcPolicy struct {
 	MaxBodyKiB   int      `json:"max_body_kib"`
 }
 
+// svcStuffing is failed-login tracking (issue #400).
+type svcStuffing struct {
+	Mode         string   `json:"mode"`
+	UserFields   []string `json:"user_fields"`
+	FailStatus   []int    `json:"fail_status"`
+	FailLocation string   `json:"fail_location"`
+	UserLimit    int      `json:"user_limit"`
+	ServiceLimit int      `json:"service_limit"`
+	WindowMins   int      `json:"window_mins"`
+}
+
+// stuffingDefaults is what the form starts from while it is off.
+var stuffingDefaults = svcStuffing{Mode: "off", UserFields: []string{}, FailStatus: []int{401, 403}, UserLimit: 5, ServiceLimit: 100, WindowMins: 10}
+
+func stuffingView(st storage.Stuffing) svcStuffing {
+	if st.Mode == "" {
+		return stuffingDefaults
+	}
+	return svcStuffing{st.Mode, nonNil(st.UserFields), nonNil(st.FailStatus), st.FailLocation, st.UserLimit, st.ServiceLimit, st.WindowMins}
+}
+
 type svcCache struct {
 	Enabled       bool   `json:"enabled"`
 	BySession     bool   `json:"by_session"`
@@ -335,6 +357,7 @@ type serviceJSON struct {
 	CSP         svcCSP       `json:"csp"`
 	Cookies     svcCookies   `json:"cookies"`
 	Policy      svcPolicy    `json:"policy"`
+	Stuffing    svcStuffing  `json:"stuffing"`
 	Responses   string       `json:"responses"`
 	Cache       svcCache     `json:"cache"`
 	Compress    bool         `json:"compress"`
@@ -412,6 +435,7 @@ func serviceToJSON(v ServiceView, admin bool) serviceJSON {
 		CSP:       svcCSP{cspMode, v.CSP, scripts, nonNil(v.CSPApproved), v.CSPRecent, v.CSPFull},
 		Cookies:   svcCookies{v.CookiesOn, lines(v.CookieExempt)},
 		Policy:    svcPolicy{cmp.Or(s.Policy.Mode, "off"), nonNil(s.Policy.Methods), nonNil(s.Policy.ContentTypes), s.Policy.MaxBodyKiB},
+		Stuffing:  stuffingView(s.Stuffing),
 		Responses: s.ResponseInspect,
 		Cache:     svcCache{s.CacheEnabled, s.CacheBySession, s.SessionCookieName, s.CacheTTLFloor, s.CacheTTLCeiling, s.CacheGrace, s.CacheKeep, s.CacheRules},
 		Compress:  s.CompressEnabled,
@@ -1155,6 +1179,72 @@ func (h *Handler) SetServicePolicyJSON(c *echo.Context) error {
 		return fieldError("mode", "Pick off, log or enforce.")
 	}
 	if err := h.db.SetServiceRequestPolicy(s.ID, p); err != nil {
+		return err
+	}
+	return h.applied(c, false)
+}
+
+// fieldName is a form or JSON key a username may be sent under.
+var fieldName = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,64}$`)
+
+// SetServiceStuffingJSON answers PUT /api/services/:id/stuffing: failed-login
+// tracking on the login paths (issue #400).
+func (h *Handler) SetServiceStuffingJSON(c *echo.Context) error {
+	s, err := h.serviceFor(c)
+	if err != nil {
+		return err
+	}
+	var v svcStuffing
+	if err := c.Bind(&v); err != nil {
+		return badBody("Send a JSON body.")
+	}
+	st := storage.Stuffing{Mode: v.Mode}
+	switch st.Mode {
+	case "off":
+		st.Mode = ""
+	case "log", "enforce":
+		for _, f := range fields(v.UserFields) {
+			if !fieldName.MatchString(f) {
+				return fieldError("user_fields", "Not a field name: "+f)
+			}
+			st.UserFields = append(st.UserFields, f)
+		}
+		if len(st.UserFields) > 10 {
+			return fieldError("user_fields", "At most 10 field names.")
+		}
+		for _, code := range v.FailStatus {
+			if code < 100 || code > 599 {
+				return fieldError("fail_status", fmt.Sprintf("%d is not an HTTP status.", code))
+			}
+		}
+		if len(v.FailStatus) > 20 {
+			return fieldError("fail_status", "At most 20 statuses.")
+		}
+		st.FailStatus = v.FailStatus
+		st.FailLocation = strings.TrimSpace(v.FailLocation)
+		if len(st.FailLocation) > 256 || strings.ContainsFunc(st.FailLocation, unicode.IsControl) {
+			return fieldError("fail_location", "At most 256 characters, on one line.")
+		}
+		if len(st.FailStatus) == 0 && st.FailLocation == "" {
+			return fieldError("fail_status", "Name a failure status or a redirect target, or Palisade can't tell a failed login.")
+		}
+		if v.UserLimit < 0 || v.UserLimit > 10000 {
+			return fieldError("user_limit", "Between 0 and 10000.")
+		}
+		if v.ServiceLimit < 0 || v.ServiceLimit > 1000000 {
+			return fieldError("service_limit", "Between 0 and 1000000.")
+		}
+		if v.UserLimit == 0 && v.ServiceLimit == 0 {
+			return fieldError("user_limit", "Set a limit per username or per service, or turn this off.")
+		}
+		if v.WindowMins < 1 || v.WindowMins > 1440 {
+			return fieldError("window_mins", "Between 1 and 1440 minutes (a day).")
+		}
+		st.UserLimit, st.ServiceLimit, st.WindowMins = v.UserLimit, v.ServiceLimit, v.WindowMins
+	default:
+		return fieldError("mode", "Pick off, log or enforce.")
+	}
+	if err := h.db.SetServiceStuffing(s.ID, st); err != nil {
 		return err
 	}
 	return h.applied(c, false)

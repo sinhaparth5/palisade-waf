@@ -29,6 +29,7 @@ export type GraphQL = { mode: Mode3; path: string; max_depth: number; max_aliase
 export type JWT = { mode: Mode3; jwks_url: string; public_key: string; issuer: string; audience: string; algorithms: string[]; prefixes: string[] };
 export type CSPScript = { origin: string; page: string; first_seen: string };
 export type CSP = { mode: "off" | "report" | "enforce"; policy: string; scripts?: CSPScript[]; approved: string[]; recent?: boolean; full?: boolean };
+export type Stuffing = { mode: Mode3; user_fields: string[]; fail_status: number[]; fail_location: string; user_limit: number; service_limit: number; window_mins: number };
 export type Policy = { mode: Mode3; methods: string[]; content_types: string[]; max_body_kib: number };
 export type Cache = { enabled: boolean; by_session: boolean; session_cookie: string; ttl_floor: number; ttl_ceiling: number; grace: number; keep: number; rules: string };
 export type TLS = { mode: "" | "custom" | "auto"; cert_id: number; cert_name: string; expires_at: string; http3: boolean; mtls: { mode: "off" | "optional" | "required"; ca_set: boolean; allow: string[] } };
@@ -56,6 +57,7 @@ export type Service = {
   csp: CSP;
   cookies: { enabled: boolean; exempt: string[] };
   policy: Policy;
+  stuffing: Stuffing;
   responses: "" | "log" | "block";
   cache: Cache;
   compress: boolean;

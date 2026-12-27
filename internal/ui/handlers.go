@@ -401,6 +401,7 @@ func (h *Handler) Register(e *echo.Echo) {
 		g.PUT("/api/services/:id/csp", h.SetServiceCSPJSON),
 		g.PUT("/api/services/:id/cookies", h.SetServiceCookiesJSON),
 		g.PUT("/api/services/:id/policy", h.SetServicePolicyJSON),
+		g.PUT("/api/services/:id/stuffing", h.SetServiceStuffingJSON),
 		g.PUT("/api/services/:id/responses", h.SetServiceResponsesJSON),
 		g.PUT("/api/services/:id/cache", h.SetServiceCacheJSON),
 		g.POST("/api/services/:id/purge", h.PurgeServiceCacheJSON),

@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import { mockApi, reply } from "@/test/api-mock";
 import { asRole } from "@/test/boot";
 import { renderRoute } from "@/test/render";
-import { base, openEdit, svc } from "./fixtures";
+import { base, form, openEdit, svc } from "./fixtures";
 
 describe("services: bot, availability and uploads", () => {
   it("saves the bot tab and shows field errors", async () => {
@@ -19,10 +19,10 @@ describe("services: bot, availability and uploads", () => {
     await user.type(d.getByLabelText(/Login paths/), "/login\n/wp-login.php");
     await user.selectOptions(d.getByLabelText("Action"), "block");
     await user.type(d.getByLabelText("Password field names"), "pw, password");
-    await user.click(d.getByRole("button", { name: /Save/ }));
+    await user.click(d.getAllByRole("button", { name: /Save/ })[0]!);
     expect(await d.findByText(`"login" is not a path`)).toBeInTheDocument();
     fail = false;
-    await user.click(d.getByRole("button", { name: /Save/ }));
+    await user.click(d.getAllByRole("button", { name: /Save/ })[0]!);
     await vi.waitFor(() => expect(api.calls("PUT /api/services/1/bot")).toHaveLength(2));
     expect(api.calls("PUT /api/services/1/bot")[1]!.json).toEqual({
       mode: "always",
@@ -31,6 +31,31 @@ describe("services: bot, availability and uploads", () => {
       breach_action: "block",
       breach_fields: ["pw", "password"],
     });
+  });
+
+  it("saves failed-login tracking from its defaults", async () => {
+    const api = mockApi({ ...base([svc()]), "PUT /api/services/1/stuffing": reply(204) });
+    const { user } = await renderRoute("/services");
+    const d = await openEdit(user);
+    await user.click(d.getByRole("tab", { name: "Bot" }));
+    const f = form(d, "Failed logins across IPs");
+    await user.type(f.getByLabelText("Username field names"), "email, login");
+    await user.type(f.getByLabelText("Failure redirect contains"), "/login?error");
+    await user.clear(f.getByLabelText("Per username"));
+    await user.type(f.getByLabelText("Per username"), "3");
+    await user.selectOptions(f.getByLabelText("Mode"), "enforce");
+    await user.click(f.getByRole("button", { name: /Save/ }));
+    await vi.waitFor(() =>
+      expect(api.calls("PUT /api/services/1/stuffing")[0]?.json).toEqual({
+        mode: "enforce",
+        user_fields: ["email", "login"],
+        fail_status: [401, 403],
+        fail_location: "/login?error",
+        user_limit: 3,
+        service_limit: 100,
+        window_mins: 10,
+      }),
+    );
   });
 
   it("saves maintenance and the waiting room, with the bypass link", async () => {

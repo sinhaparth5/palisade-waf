@@ -130,6 +130,17 @@ func (c *Challenger) PassedChallenge(r *http.Request, clientIP string) bool {
 	return ok
 }
 
+// PassedSince is PassedChallenge for a pass solved at or after t, so a
+// client that solved before t has to solve again (issue #400).
+func (c *Challenger) PassedSince(r *http.Request, clientIP string, t time.Time) bool {
+	if !c.PassedChallenge(r, clientIP) {
+		return false
+	}
+	ck, _ := r.Cookie(cookieName)
+	expiry, _ := strconv.ParseInt(strings.SplitN(ck.Value, ".", 2)[0], 10, 64)
+	return expiry-int64(c.ttl) >= t.Unix()
+}
+
 // HeldPass reports whether the request carries a pass cookie this server
 // issued, ignoring the client IP and allowing up to returningGrace past its
 // expiry: a browser that solved the challenge before and has since changed

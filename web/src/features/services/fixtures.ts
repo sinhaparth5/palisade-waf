@@ -26,6 +26,7 @@ export const svc = (over: Partial<Service> = {}): Service => ({
   csp: { mode: "off", policy: "", approved: [] },
   cookies: { enabled: false, exempt: [] },
   policy: { mode: "off", methods: [], content_types: [], max_body_kib: 0 },
+  stuffing: { mode: "off", user_fields: [], fail_status: [401, 403], fail_location: "", user_limit: 5, service_limit: 100, window_mins: 10 },
   responses: "",
   cache: { enabled: false, by_session: false, session_cookie: "", ttl_floor: 0, ttl_ceiling: 0, grace: 0, keep: 0, rules: "" },
   compress: false,
@@ -40,6 +41,9 @@ export const base = (services: Service[]) => ({
   "GET /api/services": page(services),
   "GET /api/services/cache-stats": { enabled: false } satisfies CacheStats,
 });
+
+// form scopes queries to the form under the heading title.
+export const form = (d: ReturnType<typeof within>, title: string) => within(d.getByRole("heading", { name: title }).closest("form")!);
 
 export async function openEdit(user: { click: (e: Element) => Promise<void> }, name = "blog") {
   await user.click(await screen.findByRole("button", { name: new RegExp(`^(Edit|View) ${name}$`) }));

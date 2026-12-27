@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 	ja4pkg "palisade/internal/security/ja4"
 	"palisade/internal/security/jwtauth"
 	"palisade/internal/security/ratelimit"
+	"palisade/internal/security/stuffing"
 	"palisade/internal/security/threatscore"
 	"palisade/internal/security/waf"
 	"palisade/internal/services"
@@ -72,6 +74,7 @@ type Handler struct {
 	adaptive       *adaptive.Policy
 	trustedProxies []*net.IPNet
 	breach         *breach.Checker
+	stuffing       *stuffing.Tracker
 	clamd          *clamav.Scanner // nil = no --clamd, uploads never scanned
 	gates          gates           // maintenance and waiting room state (issue #198)
 }
@@ -202,6 +205,7 @@ func NewHandler(registry *services.Registry, engine *waf.Engine, wafByService ma
 		adaptive:       adaptivePolicy,
 		trustedProxies: ParseTrustedProxyCIDRs(trustedProxyCIDRs),
 		breach:         breach.New(""),
+		stuffing:       stuffing.New(),
 	}
 }
 
@@ -661,6 +665,29 @@ func (h *Handler) Handle(c *echo.Context) error {
 		hit.Action = "leaked_password:log"
 		result = &hit
 	}
+	// 5.55 Credential stuffing (issue #400): failed logins counted per
+	// username and per service across every IP. Over a limit, a login needs
+	// a challenge solved since the limit was reached. Without bot protection
+	// there is no challenge to send, so it is only logged.
+	stuffOn := login && !trusted && app.Stuffing.Mode != "" && r.Method != http.MethodGet && r.Method != http.MethodHead
+	var stuffUser string
+	var stuffCfg stuffing.Config
+	if stuffOn {
+		stuffCfg = stuffingConfig(app.Stuffing)
+		stuffUser = loginUser(r, app.Stuffing.UserFields)
+		if since, scope := h.stuffing.Flagged(app.ID, stuffUser, stuffCfg, time.Now()); !since.IsZero() {
+			reason := "credential_stuffing:" + scope
+			if app.Stuffing.Mode == "enforce" && ch != nil {
+				if !ch.PassedSince(r, clientIP, since) {
+					return h.challenge(c, ch, appName, clientIP, reason, start, meta)
+				}
+			} else if result.Action == "" {
+				hit := *result
+				hit.Action = reason + ":log"
+				result = &hit
+			}
+		}
+	}
 	// 5.6 Malware scan (issue #340): file parts of a multipart body the WAF
 	// already holds in full go to clamd. Fails open: an error lets the
 	// upload through, logged as malware_scan_error.
@@ -766,6 +793,9 @@ func (h *Handler) Handle(c *echo.Context) error {
 	}
 	rp.ServeHTTP(rw, out)
 	mark("proxy")
+	if stuffOn && loginFailed(app.Stuffing, rw.status, w.Header().Get("Location")) {
+		h.stuffing.Fail(app.ID, stuffUser, stuffCfg, time.Now())
+	}
 	r.URL.Path = originalPath
 	if leakRule != 0 {
 		if app.ResponseInspect == "block" {
@@ -800,25 +830,60 @@ const breachBodyLimit = 64 << 10
 // is normally already in memory from the WAF. A failed lookup counts as not
 // leaked, so an HIBP outage never blocks a login.
 func (h *Handler) leakedPassword(r *http.Request, app *storage.Service) bool {
-	var body []byte
-	ct := r.Header.Get("Content-Type")
-	if r.Body != nil && r.Body != http.NoBody && (strings.Contains(ct, "form-urlencoded") || strings.Contains(ct, "json")) {
-		b, err := io.ReadAll(io.LimitReader(r.Body, breachBodyLimit))
-		r.Body = struct {
-			io.Reader
-			io.Closer
-		}{io.MultiReader(bytes.NewReader(b), r.Body), r.Body}
-		if err != nil {
-			return false
-		}
-		body = b
-	}
-	pw := breach.Password(r, body, app.BreachFields)
+	pw := breach.Password(r, loginBody(r), app.BreachFields)
 	if pw == "" {
 		return false
 	}
 	leaked, _ := h.breach.Leaked(r.Context(), pw)
 	return leaked
+}
+
+// loginBody returns a form or JSON login body, up to breachBodyLimit. A body
+// the WAF holds is read in place; any other is read and put back for the
+// proxy. nil for other types or a failed read.
+func loginBody(r *http.Request) []byte {
+	ct := r.Header.Get("Content-Type")
+	if r.Body == nil || r.Body == http.NoBody || (!strings.Contains(ct, "form-urlencoded") && !strings.Contains(ct, "json")) {
+		return nil
+	}
+	if buf, ok := r.Body.(*waf.Buffered); ok {
+		return buf.Bytes()
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, breachBodyLimit))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(b), r.Body), r.Body}
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// loginUser returns the username a login carries: HTTP Basic auth first,
+// else the first of fields (stuffing.DefaultFields when empty) in the body.
+func loginUser(r *http.Request, fields []string) string {
+	if u, _, ok := r.BasicAuth(); ok && u != "" {
+		return u
+	}
+	if len(fields) == 0 {
+		fields = stuffing.DefaultFields
+	}
+	return breach.Field(r, loginBody(r), fields)
+}
+
+func stuffingConfig(s storage.Stuffing) stuffing.Config {
+	return stuffing.Config{UserLimit: s.UserLimit, ServiceLimit: s.ServiceLimit, Window: time.Duration(max(s.WindowMins, 1)) * time.Minute}
+}
+
+// loginFailed reports whether the backend's answer to a login is a failure:
+// one of the service's failure statuses, or a redirect whose Location
+// contains its failure location.
+func loginFailed(s storage.Stuffing, status int, location string) bool {
+	if s.FailLocation != "" && status >= 300 && status < 400 && strings.Contains(location, s.FailLocation) {
+		return true
+	}
+	return slices.Contains(s.FailStatus, status)
 }
 
 // openPaths are the files crawlers and AI agents read to learn about a site,
