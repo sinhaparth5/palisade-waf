@@ -32,6 +32,8 @@
 //	ASN/org looks like hosting/VPN, or an IP2Proxy hit (issue #324) flat 15
 //	country has an admin-configured geo block rule flat 10
 //	JA4 fingerprint's lifetime blocked-hit count up to 15
+//	(or its JA4 + HTTP/2 pair's, or 10 when the User-Agent names a
+//	browser whose HTTP/2 stack doesn't send that preface; issue #401)
 package threatscore
 
 import (
@@ -39,6 +41,7 @@ import (
 	"sync"
 	"time"
 
+	"palisade/internal/security/h2fp"
 	"palisade/internal/security/ratelimit"
 	"palisade/internal/storage"
 
@@ -52,6 +55,7 @@ const (
 	geoRiskScore    = 10
 	maxJA4Score     = 15
 	ja4ScorePerHit  = 3
+	h2MismatchScore = 10
 )
 
 // janitorInterval/idleTTL bound the in-memory score cache — a public-facing
@@ -211,6 +215,14 @@ func (s *Scorer) Record(e storage.RequestLog) {
 		if _, blockedHits, err := s.db.BumpJA4Reputation(e.JA4, e.Blocked); err == nil {
 			ja4Part = clamp(blockedHits*ja4ScorePerHit, 0, maxJA4Score)
 		}
+		if e.H2 != "" {
+			if _, blockedHits, err := s.db.BumpJA4Reputation(h2fp.PairKey(e.JA4, e.H2), e.Blocked); err == nil {
+				ja4Part = max(ja4Part, clamp(blockedHits*ja4ScorePerHit, 0, maxJA4Score))
+			}
+		}
+	}
+	if h2fp.Mismatch(e.UserAgent, e.H2) {
+		ja4Part = max(ja4Part, h2MismatchScore)
 	}
 
 	total := clamp(autobanPart+botPart+asnPart+geoPart+ja4Part, 0, 100)

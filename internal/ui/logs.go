@@ -115,6 +115,7 @@ func (h *Handler) LogDetail(c *echo.Context) error {
 		"asn":              d.ASN,
 		"org":              d.Org,
 		"ja4":              d.JA4,
+		"h2":               d.H2,
 		"visitor_id":       d.VisitorID,
 		"bot_score":        d.BotScore,
 		"cache_status":     d.CacheStatus,
@@ -211,12 +212,13 @@ func parseMatched(d *storage.LogDetail) []waf.Matched {
 }
 
 // ExportLogs streams the filtered request log as NDJSON (one JSON object per
-// line). Accepts the same from/to/app/status query parameters as the Logs page.
+// line). Accepts the same from/to/app/status/fp query parameters as the Logs page.
 func (h *Handler) ExportLogs(c *echo.Context) error {
 	q := c.QueryParams()
 	filter := storage.LogFilter{
 		AppName:     q.Get("app"),
 		StatusClass: q.Get("status"),
+		Fingerprint: q.Get("fp"),
 	}
 	if t, err := time.Parse("2006-01-02T15:04", q.Get("from")); err == nil {
 		filter.From = t

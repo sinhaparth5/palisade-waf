@@ -335,3 +335,47 @@ func TestCurrentScoreSharedAcrossIPv6Prefix(t *testing.T) {
 		t.Errorf("CurrentScore for the next /64 = %d, want 0", got)
 	}
 }
+
+// TestHTTP2Fingerprint (issue #401): a JA4 + HTTP/2 pair has its own
+// reputation, and a browser User-Agent on a non-browser HTTP/2 preface
+// scores as a mismatch.
+func TestHTTP2Fingerprint(t *testing.T) {
+	const ja4 = "t13d1516h2_8daaf6152771_02713d6af862"
+	const goH2 = "2:0;4:4194304;5:1048576;6:10485760|1073741824|0|a,m,p,s"
+	const chromeH2 = "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"
+	const chromeUA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+	for _, tc := range []struct {
+		name string
+		e    storage.RequestLog
+		want int
+	}{
+		{"chrome on chrome's stack", storage.RequestLog{JA4: ja4, H2: chromeH2, UserAgent: chromeUA}, 0},
+		{"chrome UA on Go's stack", storage.RequestLog{JA4: ja4, H2: goH2, UserAgent: chromeUA}, h2MismatchScore},
+		{"no browser named", storage.RequestLog{JA4: ja4, H2: goH2, UserAgent: "Go-http-client/2.0"}, 0},
+		{"no HTTP/2", storage.RequestLog{JA4: ja4, UserAgent: chromeUA}, 0},
+	} {
+		db := newFakeStore()
+		tc.e.RealIP = "203.0.113.30"
+		testScorer(db, nil).Record(tc.e)
+		if got := db.scores[tc.e.RealIP].JA4Score; got != tc.want {
+			t.Errorf("%s: JA4Score = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+
+	// The pair keeps its own blocked count: blocked under one HTTP/2
+	// stack, the same JA4 under another isn't marked.
+	db := newFakeStore()
+	s := testScorer(db, nil)
+	for range 6 {
+		db.ja4[ja4] = [2]int{} // only the pair counts in this test
+		s.Record(storage.RequestLog{RealIP: "203.0.113.31", JA4: ja4, H2: goH2, UserAgent: "curl/8", Blocked: true})
+	}
+	if got := db.scores["203.0.113.31"].JA4Score; got != maxJA4Score {
+		t.Errorf("pair after 6 blocks = %d, want %d", got, maxJA4Score)
+	}
+	db.ja4[ja4] = [2]int{}
+	s.Record(storage.RequestLog{RealIP: "203.0.113.32", JA4: ja4, H2: chromeH2, UserAgent: chromeUA})
+	if got := db.scores["203.0.113.32"].JA4Score; got != 0 {
+		t.Errorf("other pair = %d, want 0", got)
+	}
+}

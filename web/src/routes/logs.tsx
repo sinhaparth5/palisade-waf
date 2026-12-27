@@ -13,6 +13,7 @@ export const Route = createFileRoute("/logs")({
       to: text(s.to),
       app: text(s.app),
       status: text(s.status),
+      fp: text(s.fp),
       page: Number.isInteger(page) && page > 1 ? page : undefined,
       mode: s.mode === "history" ? "history" : undefined,
     };

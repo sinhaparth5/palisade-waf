@@ -363,7 +363,7 @@ function Filters({ search, history }: { search: LogSearch; history: boolean }) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const pick = (k: string) => (f.get(k) as string) || undefined;
-    void navigate({ to: "/logs", search: { from: pick("from"), to: pick("to"), app: pick("app"), status: pick("status"), mode: "history" } });
+    void navigate({ to: "/logs", search: { from: pick("from"), to: pick("to"), app: pick("app"), status: pick("status"), fp: pick("fp")?.trim() || undefined, mode: "history" } });
   };
   return (
     // Keyed on the URL so Back/Forward and "Clear filters" reset the fields.
@@ -397,6 +397,10 @@ function Filters({ search, history }: { search: LogSearch; history: boolean }) {
             </option>
           ))}
         </select>
+      </label>
+      <label className="min-w-0">
+        <span className={cn(labelMono, "mb-[6px] block")}>Fingerprint</span>
+        <input name="fp" defaultValue={search.fp} placeholder="JA4 or HTTP/2" autoComplete="off" spellCheck={false} className={cn(field, "font-mono xl:min-w-[180px]")} />
       </label>
       <button type="submit" className="flex min-h-11 items-center justify-center gap-[6px] rounded-sm bg-ink px-4 font-mono text-[12px] uppercase tracking-[.04em] text-canvas">
         <i aria-hidden className="hgi hgi-stroke hgi-rounded hgi-filter text-[13px]" />
