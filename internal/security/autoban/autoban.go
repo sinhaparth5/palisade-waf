@@ -191,8 +191,9 @@ func (b *Banner) Record(e storage.RequestLog) {
 	// "bot_challenge:adaptive", which must score exactly the same way.
 	// "bot_challenge:returning" carries a pass cookie the server issued
 	// earlier (IP changed, or a tab outlived the pass), so it never scores
-	// (issue #345).
-	challenged := !e.Blocked && strings.HasPrefix(e.Action, "bot_challenge") && e.Action != "bot_challenge:returning"
+	// (issue #345), and "bot_challenge:privacypass" is a redeemed Privacy
+	// Pass token, a pass (issue #405).
+	challenged := !e.Blocked && strings.HasPrefix(e.Action, "bot_challenge") && e.Action != "bot_challenge:returning" && e.Action != "bot_challenge:privacypass"
 	// A honeypot hit is logged unblocked too (the backend answered 404),
 	// and nothing legitimate asks for those paths, so it bans outright.
 	honeypot := e.Action == "honeypot"

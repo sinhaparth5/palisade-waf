@@ -40,6 +40,7 @@ import (
 	"palisade/internal/security/geo"
 	"palisade/internal/security/h2fp"
 	ja4pkg "palisade/internal/security/ja4"
+	"palisade/internal/security/privacypass"
 	"palisade/internal/security/ratelimit"
 	"palisade/internal/security/threatintel"
 	"palisade/internal/security/threatscore"
@@ -360,6 +361,10 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 		return fmt.Errorf("challenge secret: %w", err)
 	}
 
+	// Privacy Pass issuer keys (issue #405), fetched in the background for
+	// the issuers buildChallenger hands it.
+	pp := privacypass.New(secret)
+	go pp.Run(ctx)
 	buildChallenger := func(enabled bool, threshold, ttl int) *challenge.Challenger {
 		if !enabled {
 			return nil
@@ -374,7 +379,16 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 			log.Printf("challenge secret: %v; keeping the current one", err)
 			s = secret
 		}
-		return challenge.New(s, ttl, threshold).WithCaptcha(cc.Provider, cc.SiteKey, cc.Secret)
+		issuers, err := db.GetPrivacyPassIssuers()
+		if err != nil {
+			log.Printf("privacy pass issuers: %v", err)
+		}
+		pp.SetIssuers(issuers)
+		ch := challenge.New(s, ttl, threshold).WithCaptcha(cc.Provider, cc.SiteKey, cc.Secret)
+		if len(issuers) > 0 {
+			ch.WithPrivacyPass(pp)
+		}
+		return ch
 	}
 
 	var ch *challenge.Challenger
@@ -459,6 +473,10 @@ func serve(ctx context.Context, args []string, version string, assets Assets) er
 	})
 	e.POST("/_cz/verify", func(c *echo.Context) error {
 		h.ServeChallengeVerify(c.Response(), c.Request())
+		return nil
+	})
+	e.GET("/_cz/pat", func(c *echo.Context) error {
+		h.ServePrivateToken(c.Response(), c.Request())
 		return nil
 	})
 	e.GET("/_cz/fp.js", func(c *echo.Context) error {

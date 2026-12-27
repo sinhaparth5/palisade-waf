@@ -5,7 +5,7 @@ import { renderRoute } from "@/test/render";
 import type { Protection } from "./api";
 
 const protection: Protection = {
-  bot: { enabled: true, threshold: 8, ttl: 3600, captcha_provider: "turnstile", captcha_site_key: "site", captcha_secret_set: true, ai_training: "block", ai_search: "", ai_user: "allow" },
+  bot: { enabled: true, threshold: 8, ttl: 3600, captcha_provider: "turnstile", captcha_site_key: "site", captcha_secret_set: true, ai_training: "block", ai_search: "", ai_user: "allow", privacy_pass_issuers: [] },
   rate_limit: { enabled: false, rps: 10, burst: 20 },
   trusted_ips: ["203.0.113.10"],
   varnish: { enabled: false, addr: "127.0.0.1:6081" },
@@ -38,6 +38,7 @@ describe("settings: protection and infrastructure", () => {
     const c = await card("Bot Protection");
     expect(c.getByLabelText("Secret key (saved; blank keeps it)")).toHaveValue("");
     await user.selectOptions(c.getByLabelText("AI search"), "challenge");
+    await user.type(c.getByLabelText("Privacy Pass issuers"), "pat-issuer.cloudflare.com{enter}demo-pat.issuer.cloudflare.com");
     await user.click(c.getByRole("button", { name: /Save/ }));
     expect(await c.findByText("Between 1 and 100.")).toBeInTheDocument();
     fail = false;
@@ -53,6 +54,7 @@ describe("settings: protection and infrastructure", () => {
       ai_training: "block",
       ai_search: "challenge",
       ai_user: "allow",
+      privacy_pass_issuers: ["pat-issuer.cloudflare.com", "demo-pat.issuer.cloudflare.com"],
     });
   });
 

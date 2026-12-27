@@ -92,6 +92,7 @@ export type Bot = {
   ai_training: AIAction;
   ai_search: AIAction;
   ai_user: AIAction;
+  privacy_pass_issuers: string[];
 };
 export type RateLimit = { enabled: boolean; rps: number; burst: number };
 export type Varnish = { enabled: boolean; addr: string };
