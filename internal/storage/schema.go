@@ -287,6 +287,18 @@ func (db *DB) schemaStatements() []string {
 			tools      TEXT NOT NULL
 		)`,
 
+		// GraphQL guard per service (issue #397). A limit of 0 is no limit.
+		`CREATE TABLE IF NOT EXISTS service_graphql (
+			service_id    INTEGER PRIMARY KEY,
+			mode          VARCHAR(16) NOT NULL,
+			path          TEXT NOT NULL,
+			max_depth     INTEGER NOT NULL,
+			max_aliases   INTEGER NOT NULL,
+			max_batch     INTEGER NOT NULL,
+			max_fields    INTEGER NOT NULL,
+			introspection INTEGER NOT NULL
+		)`,
+
 		// Per-path rate limits per service (issue #280): one
 		// "METHOD /prefix rate burst" per line, see services.ParseRateRules.
 		`CREATE TABLE IF NOT EXISTS service_rate_rules (

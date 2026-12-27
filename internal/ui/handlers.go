@@ -396,6 +396,7 @@ func (h *Handler) Register(e *echo.Echo) {
 		g.PUT("/api/services/:id/schema", h.SetServiceSchemaJSON),
 		g.PUT("/api/services/:id/openapi", h.SetServiceOpenAPIJSON, middleware.BodyLimit(2*openAPIMaxBytes)),
 		g.PUT("/api/services/:id/mcp", h.SetServiceMCPJSON),
+		g.PUT("/api/services/:id/graphql", h.SetServiceGraphQLJSON),
 		g.PUT("/api/services/:id/jwt", h.SetServiceJWTJSON),
 		g.PUT("/api/services/:id/csp", h.SetServiceCSPJSON),
 		g.PUT("/api/services/:id/cookies", h.SetServiceCookiesJSON),

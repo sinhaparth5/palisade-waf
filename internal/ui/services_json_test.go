@@ -67,6 +67,7 @@ func TestServicesJSON(t *testing.T) {
 		{"/gate", map[string]string{"wait_message": strings.Repeat("m", 501)}, "wait_message"},
 		{"/openapi", svcOpenAPI{Mode: "log", Spec: strings.Repeat("a", openAPIMaxBytes+1)}, "spec"},
 		{"/mcp", svcMCP{Mode: "block"}, "mode"},
+		{"/graphql", svcGraphQL{Mode: "block"}, "mode"},
 		{"/csp", svcCSP{Mode: "report", Policy: "script-src " + strings.Repeat("a", 4096)}, "policy"},
 		{"/csp", svcCSP{Mode: "report", Policy: "script-src 'self' caf\u00e9.example"}, "policy"},
 		{"/csp", svcCSP{Mode: "block"}, "mode"},
@@ -262,6 +263,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/schema", svcSchema{"enforce", "{nope"}, "schema"},
 		{"/openapi", svcOpenAPI{"enforce", "not: [a spec"}, "spec"},
 		{"/mcp", svcMCP{Mode: "enforce", Path: "mcp"}, "path"},
+		{"/graphql", svcGraphQL{Mode: "enforce", Path: "graphql"}, "path"},
+		{"/graphql", svcGraphQL{Mode: "log", Path: "/graphql", MaxDepth: -1}, "max_depth"},
+		{"/graphql", svcGraphQL{Mode: "log", Path: "/graphql", MaxFields: 100001}, "max_fields"},
 		{"/mcp", svcMCP{Mode: "log", Path: "/mcp", Origins: []string{"app.example.com"}}, "origins"},
 		{"/jwt", svcJWT{Mode: "always"}, "mode"},
 		{"/csp", svcCSP{Mode: "report", Policy: "script-src 'self'; report-uri /x"}, "policy"},
@@ -285,6 +289,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		}
 	}
 
+	if g := env.services(t, env.session)[0].GraphQL; g != graphQLDefaults {
+		t.Errorf("graphql before any save = %+v, want the defaults", g)
+	}
 	for _, tc := range []struct {
 		path string
 		body any
@@ -292,6 +299,7 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/schema", svcSchema{"log", `{"type": "object"}`}},
 		{"/openapi", svcOpenAPI{"enforce", spec}},
 		{"/mcp", svcMCP{Mode: "enforce", Path: "/mcp", Origins: []string{"https://app.example.com"}, Methods: []string{"initialize", "tools/call"}, Tools: []string{"search"}}},
+		{"/graphql", svcGraphQL{Mode: "enforce", Path: " /graphql ", MaxDepth: 8, MaxBatch: 0, Introspection: true}},
 		{"/csp", svcCSP{Mode: "enforce", Approved: []string{"https://cdn.example.com", "https://evil.example.com"}}},
 		{"/cookies", svcCookies{true, []string{"csrftoken, theme"}}},
 		{"/policy", svcPolicy{Mode: "enforce", Methods: []string{"get", "post"}, ContentTypes: []string{"application/json"}, MaxBodyKiB: 1024}},
@@ -307,6 +315,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	}
 	if m := s.MCP; m.Mode != "enforce" || m.Path != "/mcp" || len(m.Methods) != 2 || len(m.Tools) != 1 {
 		t.Errorf("mcp = %+v", m)
+	}
+	if g := s.GraphQL; g != (svcGraphQL{Mode: "enforce", Path: "/graphql", MaxDepth: 8, Introspection: true}) {
+		t.Errorf("graphql = %+v", g)
 	}
 	if c := s.CSP; c.Mode != "enforce" || c.Policy != defaultCSP || len(c.Approved) != 1 || c.Approved[0] != "https://cdn.example.com" {
 		t.Errorf("csp = %+v (an approval outside the inventory must be dropped)", c)

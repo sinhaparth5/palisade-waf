@@ -21,6 +21,7 @@ export const svc = (over: Partial<Service> = {}): Service => ({
   schema: { mode: "off", schema: "" },
   openapi_mode: "off",
   mcp: { mode: "off", path: "", origins: [], methods: [], tools: [] },
+  graphql: { mode: "off", path: "", max_depth: 10, max_aliases: 5, max_batch: 10, max_fields: 1000, introspection: false },
   jwt: { mode: "off", jwks_url: "", public_key: "", issuer: "", audience: "", algorithms: [], prefixes: [] },
   csp: { mode: "off", policy: "", approved: [] },
   cookies: { enabled: false, exempt: [] },

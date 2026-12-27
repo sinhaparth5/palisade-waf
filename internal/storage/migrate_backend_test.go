@@ -41,6 +41,9 @@ func TestMigrateConfigInto(t *testing.T) {
 	if err := source.SetServiceMCP(1, ServiceMCP{Mode: "enforce", Path: "/mcp", Tools: "search"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := source.SetServiceGraphQL(1, ServiceGraphQL{Mode: "enforce", Path: "/graphql", MaxDepth: 10, Introspection: true}); err != nil {
+		t.Fatal(err)
+	}
 	if err := source.SetServiceRateRules(1, "POST /login 5/m 5"); err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +166,9 @@ func TestMigrateConfigInto(t *testing.T) {
 	}
 	if gates, _ := target.ListServiceGates(); !gates[1].MaintEnd.Equal(gateEnd) || gates[1].MaxActive != 50 || gates[1].BypassToken != "tok" {
 		t.Errorf("service gate not migrated: %+v", gates[1])
+	}
+	if g, _ := target.ListServiceGraphQL(); g[1] != (ServiceGraphQL{Mode: "enforce", Path: "/graphql", MaxDepth: 10, Introspection: true}) {
+		t.Errorf("GraphQL guard not migrated: %+v", g[1])
 	}
 	if u, _ := target.SSOUser("https://idp.example", "sub-1"); u == nil || u.Email != "sso@example.com" {
 		t.Errorf("SSO identity not migrated: %+v", u)

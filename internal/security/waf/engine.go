@@ -49,8 +49,9 @@ type Engine struct {
 	schema        *jsonschema.Schema
 	schemaEnforce bool
 
-	openapi *apiSpec  // per-service OpenAPI positive model (issue #190) — see SetOpenAPI
-	mcp     *mcpGuard // per-service MCP endpoint guard (issue #234) — see SetMCP
+	openapi *apiSpec      // per-service OpenAPI positive model (issue #190) — see SetOpenAPI
+	mcp     *mcpGuard     // per-service MCP endpoint guard (issue #234) — see SetMCP
+	graphql *graphqlGuard // per-service GraphQL guard (issue #397) — see SetGraphQL
 }
 
 type Result struct {
@@ -612,6 +613,16 @@ func (e *Engine) CheckWithOptions(r *http.Request, clientIP string, opts CheckOp
 				return &Result{Blocked: true, Status: status, Action: "mcp_violation"}, nil
 			}
 			logAction = "mcp_violation:log"
+		}
+	}
+	if e.graphql != nil {
+		if status := e.graphql.check(r, path, body, hadBody, buffered); status != 0 {
+			if e.graphql.enforce {
+				return &Result{Blocked: true, Status: status, Action: "graphql_violation"}, nil
+			}
+			if logAction == "" {
+				logAction = "graphql_violation:log"
+			}
 		}
 	}
 	if e.openapi != nil {

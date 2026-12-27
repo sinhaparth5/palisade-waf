@@ -89,3 +89,28 @@ func FuzzMCP(f *testing.F) {
 		}
 	})
 }
+
+// FuzzGraphQL checks the GraphQL guard's parser (issue #397): it never
+// panics, and an accepted document has at least one field, a depth no
+// larger than its field count, and counts within the saturation cap.
+func FuzzGraphQL(f *testing.F) {
+	for _, s := range []string{
+		`{ me { name } }`, `query Q($a: [In!] = [{x: 1}]) @d(x: "}") { a: f(x: $a) { ...F ... on T { b } } } fragment F on T { __type(name: "x") { name } }`,
+		`{ ...A } fragment A on T { ...A }`, "# c\n{ a(s: \"\"\"x\\\"\"\"\"\"\") }", `{ ...F1 } fragment F1 on T { ...F2 ...F2 } fragment F2 on T { a }`,
+		`{ a . b }`, `query { a } }`, "\ufeff{ a }",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, q string) {
+		c, err := graphqlCost(q)
+		if err != nil {
+			return
+		}
+		if c.fields < 1 || c.depth < 1 || c.fields > gqlSat || c.aliases > c.fields || c.depth > gqlMaxDepth {
+			t.Fatalf("%q: %+v", q, c)
+		}
+		if again, _ := graphqlCost(q); again != c {
+			t.Fatalf("%q: %+v then %+v", q, c, again)
+		}
+	})
+}

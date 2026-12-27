@@ -83,6 +83,7 @@ func TestClosedDBErrors(t *testing.T) {
 		"SetSSOConfig":             func() error { return db.SetSSOConfig(SSOConfig{}) },
 		"SetServiceCSP":            func() error { return db.SetServiceCSP(1, "script-src 'self'") },
 		"SetServiceCookiePolicy":   func() error { return db.SetServiceCookiePolicy(1, true, []string{"a"}) },
+		"SetServiceGraphQL":        func() error { return db.SetServiceGraphQL(1, ServiceGraphQL{Mode: "enforce", Path: "/graphql"}) },
 		"SetServiceMCP":            func() error { return db.SetServiceMCP(1, ServiceMCP{Mode: "enforce", Path: "/mcp"}) },
 		"SetServiceMTLS":           func() error { return db.SetServiceMTLS(1, ServiceMTLS{Mode: "required", CAPath: "ca.pem"}) },
 		"SetServiceOpenAPI":        func() error { return db.SetServiceOpenAPI(1, "openapi: 3.0.3", "log") },

@@ -594,6 +594,7 @@ func buildWAFAll(db *storage.DB, wafCfg config.WAFConfig) (*waf.Engine, map[stri
 		schemaMode   string
 		openapi      storage.ServiceOpenAPI
 		mcp          storage.ServiceMCP
+		graphql      storage.ServiceGraphQL
 	}
 	serviceSet := make(map[string]wafServiceOpts, len(svcNames))
 	for _, name := range svcNames {
@@ -611,15 +612,20 @@ func buildWAFAll(db *storage.DB, wafCfg config.WAFConfig) (*waf.Engine, map[stri
 	if err != nil {
 		return nil, nil, err
 	}
+	gqls, err := db.ListServiceGraphQL()
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, svc := range svcs {
-		spec, mcp := specs[svc.ID], mcps[svc.ID]
-		if svc.AllowLargeJSUploads || mcp.Mode != "" || (spec.Mode != "" && spec.Mode != "off") || (svc.SchemaMode != "" && svc.SchemaMode != "off" && svc.RequestSchema != "") {
+		spec, mcp, gql := specs[svc.ID], mcps[svc.ID], gqls[svc.ID]
+		if svc.AllowLargeJSUploads || mcp.Mode != "" || gql.Mode != "" || (spec.Mode != "" && spec.Mode != "off") || (svc.SchemaMode != "" && svc.SchemaMode != "off" && svc.RequestSchema != "") {
 			serviceSet[svc.Name] = wafServiceOpts{
 				allowLargeJS: svc.AllowLargeJSUploads,
 				schema:       svc.RequestSchema,
 				schemaMode:   svc.SchemaMode,
 				openapi:      spec,
 				mcp:          mcp,
+				graphql:      gql,
 			}
 		}
 	}
@@ -656,6 +662,9 @@ func buildWAFAll(db *storage.DB, wafCfg config.WAFConfig) (*waf.Engine, map[stri
 		}
 		eng.SetMCP(waf.MCPConfig{Mode: opts.mcp.Mode, Path: opts.mcp.Path,
 			Origins: strings.Fields(opts.mcp.Origins), Methods: strings.Fields(opts.mcp.Methods), Tools: strings.Fields(opts.mcp.Tools)})
+		g := opts.graphql
+		eng.SetGraphQL(waf.GraphQLConfig{Mode: g.Mode, Path: g.Path, MaxDepth: g.MaxDepth, MaxAliases: g.MaxAliases,
+			MaxBatch: g.MaxBatch, MaxFields: g.MaxFields, Introspection: g.Introspection})
 		byService[name] = eng
 	}
 	return defaultEngine, byService, nil

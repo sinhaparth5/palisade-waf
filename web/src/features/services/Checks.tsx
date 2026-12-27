@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { FormRow } from "@/components/layout/Page";
-import { field, fieldError, help } from "@/features/rules/shared";
+import { Num, Toggle, field, fieldError, help } from "@/features/rules/shared";
 import { can } from "@/lib/boot";
 import { fmtTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Choice, TabForm, code, saved, str } from "./form";
-import { lines, useOpenAPI, useSetService, type CSP, type JWT, type MCP, type Mode3, type OpenAPI, type Policy, type Service } from "./api";
+import { Choice, TabForm, code, num, saved, str } from "./form";
+import { lines, useOpenAPI, useSetService, type CSP, type GraphQL, type JWT, type MCP, type Mode3, type OpenAPI, type Policy, type Service } from "./api";
 
-// The Requests tab (schema, OpenAPI, MCP, JWT, request policy) and the
+// The Requests tab (schema, OpenAPI, MCP, GraphQL, JWT, request policy) and the
 // Responses tab (script inventory, cookies, response inspection). Each
 // check is its own form and route, as in the HTMX Schema tab.
 
@@ -30,6 +30,7 @@ export function RequestsTab({ s }: { s: Service }) {
       <SchemaForm key={JSON.stringify(s.schema)} s={s} />
       <OpenAPIForm s={s} />
       <MCPForm key={JSON.stringify(s.mcp)} s={s} />
+      <GraphQLForm key={JSON.stringify(s.graphql)} s={s} />
       <JWTForm key={JSON.stringify(s.jwt)} s={s} />
       <PolicyForm key={JSON.stringify(s.policy)} s={s} />
     </>
@@ -164,6 +165,57 @@ function MCPForm({ s }: { s: Service }) {
         <option value="off">Off</option>
         <option value="log">Log only</option>
         <option value="enforce">Enforce: 403 origin, method or tool, 400 bad JSON-RPC</option>
+      </ModeSelect>
+    </TabForm>
+  );
+}
+
+function GraphQLForm({ s }: { s: Service }) {
+  const save = useSetService<GraphQL>(s.id, "graphql");
+  const e = save.error;
+  const g = s.graphql;
+  return (
+    <TabForm
+      title="GraphQL guard"
+      intro={
+        <>
+          Cost limits for one GraphQL endpoint, which path rules and CRS can&apos;t see into. Each query (a JSON body, a batch array, <code className={code}>application/graphql</code> or <code className={code}>?query=</code>) is parsed
+          with fragments expanded; the limits count the whole request, so aliasing one mutation many times or batching it doesn&apos;t get around them. 0 is no limit. Persisted queries without query text pass. Trusted IPs skip it like the
+          WAF. Logged as <code className={code}>graphql_violation</code>.
+        </>
+      }
+      pending={save.isPending}
+      error={e}
+      fields={["mode", "path", "max_depth", "max_aliases", "max_batch", "max_fields"]}
+      onSubmit={(f) =>
+        save.mutate(
+          {
+            mode: str(f, "mode") as Mode3,
+            path: str(f, "path"),
+            max_depth: num(f, "max_depth"),
+            max_aliases: num(f, "max_aliases"),
+            max_batch: num(f, "max_batch"),
+            max_fields: num(f, "max_fields"),
+            introspection: f.has("introspection"),
+          },
+          { onSuccess: saved },
+        )
+      }
+    >
+      <FormRow label="Endpoint path (after the service prefix)" error={fieldError(e, "path")}>
+        <input name="path" defaultValue={g.path} placeholder="/graphql" autoComplete="off" className={mono} />
+      </FormRow>
+      <div className="grid grid-cols-2 gap-3">
+        <Num name="max_depth" label="Max depth" value={g.max_depth} error={e} min={0} max={100000} />
+        <Num name="max_aliases" label="Max aliases" value={g.max_aliases} error={e} min={0} max={100000} />
+        <Num name="max_batch" label="Max operations per batch" value={g.max_batch} error={e} min={0} max={100000} />
+        <Num name="max_fields" label="Max fields" value={g.max_fields} error={e} min={0} max={100000} />
+      </div>
+      <Toggle name="introspection" label="Allow introspection (__schema, __type)" on={g.introspection} />
+      <ModeSelect e={e} value={g.mode}>
+        <option value="off">Off</option>
+        <option value="log">Log only</option>
+        <option value="enforce">Enforce: 400 over a limit or bad query, 403 introspection, 415 other body types</option>
       </ModeSelect>
     </TabForm>
   );
