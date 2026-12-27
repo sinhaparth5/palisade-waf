@@ -369,6 +369,15 @@ func (db *DB) schemaStatements() []string {
 			max_body_kib  INTEGER NOT NULL DEFAULT 0
 		)`,
 
+		// WebSocket message inspection per service (issue #403).
+		`CREATE TABLE IF NOT EXISTS service_websocket (
+			service_id      INTEGER PRIMARY KEY,
+			mode            TEXT NOT NULL,
+			max_message_kib INTEGER NOT NULL DEFAULT 0,
+			per_second      INTEGER NOT NULL DEFAULT 0,
+			crs             INTEGER NOT NULL DEFAULT 0
+		)`,
+
 		// Failed-login tracking per service (issue #400); lists are
 		// space-separated.
 		`CREATE TABLE IF NOT EXISTS service_stuffing (

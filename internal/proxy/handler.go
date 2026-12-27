@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"palisade/internal/notify/metrics"
@@ -38,6 +39,7 @@ import (
 	"palisade/internal/security/stuffing"
 	"palisade/internal/security/threatscore"
 	"palisade/internal/security/waf"
+	"palisade/internal/security/wsinspect"
 	"palisade/internal/services"
 	"palisade/internal/storage"
 
@@ -796,6 +798,9 @@ func (h *Handler) Handle(c *echo.Context) error {
 			return nil
 		})
 	}
+	if app.WebSocket.Mode != "" && !trusted && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		rw.wrap = h.inspectWebSocket(r, out, originalPath, app, engine, appName, clientIP, country, start, meta)
+	}
 	rp.ServeHTTP(rw, out)
 	mark("proxy")
 	if stuffOn && loginFailed(app.Stuffing, rw.status, w.Header().Get("Location")) {
@@ -1453,6 +1458,7 @@ func normalizeIP(s string) string {
 type responseWriter struct {
 	http.ResponseWriter
 	status int
+	wrap   func(net.Conn) net.Conn // set for an inspected WebSocket (issue #403)
 }
 
 func (rw *responseWriter) WriteHeader(code int) {
@@ -1471,7 +1477,48 @@ func (rw *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if !ok {
 		return nil, nil, fmt.Errorf("underlying ResponseWriter does not support hijacking")
 	}
-	return hj.Hijack()
+	conn, brw, err := hj.Hijack()
+	if err == nil && rw.wrap != nil {
+		conn = rw.wrap(conn)
+	}
+	return conn, brw, err
+}
+
+// inspectWebSocket returns the wrapper for the client side of an upgrade to
+// a service with WebSocket inspection (issue #403). Extensions are taken out
+// of the handshake so no permessage-deflate is negotiated: frames stay
+// readable without inflating. A violation is logged with the connection's
+// request id, blocked in enforce mode (and the connection closed).
+func (h *Handler) inspectWebSocket(r, out *http.Request, path string, app *storage.Service, engine *waf.Engine, appName, clientIP, country string, start time.Time, m reqMeta) func(net.Conn) net.Conn {
+	out.Header.Del("Sec-WebSocket-Extensions")
+	cfg := app.WebSocket
+	enforce := cfg.Mode == "enforce"
+	lim := wsinspect.Limits{MaxMessage: cfg.MaxMessageKiB << 10, PerSecond: cfg.PerSecond}
+	var rule atomic.Int64
+	if cfg.CRS && engine != nil {
+		lim.Check = func(msg []byte) string {
+			if id := engine.CheckMessage(r, clientIP, msg); id != 0 {
+				rule.Store(int64(id))
+				return "waf"
+			}
+			return ""
+		}
+	}
+	// The log row keeps the path the client asked for, not the stripped one.
+	lr := *r
+	u := *r.URL
+	u.Path, u.RawPath = path, ""
+	lr.URL = &u
+	report := func(v wsinspect.Violation) {
+		action := wsinspect.Action(v, enforce)
+		if enforce {
+			metrics.WAFBlockedTotal.WithLabelValues(appName, "ws_violation").Inc()
+			h.logBlocked(&lr, appName, clientIP, country, http.StatusSwitchingProtocols, int(rule.Load()), action, time.Since(start), m)
+			return
+		}
+		h.logChallenged(&lr, appName, clientIP, http.StatusSwitchingProtocols, action, time.Since(start), m)
+	}
+	return func(c net.Conn) net.Conn { return wsinspect.Wrap(c, lim, enforce, report) }
 }
 
 func (rw *responseWriter) Flush() {

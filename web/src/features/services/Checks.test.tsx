@@ -122,6 +122,20 @@ describe("services: request and response checks", () => {
     );
   });
 
+  it("saves WebSocket inspection from its defaults (#403)", async () => {
+    const api = mockApi({ ...base([svc()]), "GET /api/services/1/openapi": reply(200, { mode: "off", spec: "" }), "PUT /api/services/1/websocket": reply(204) });
+    const { user } = await renderRoute("/services");
+    const d = await openEdit(user);
+    await user.click(d.getByRole("tab", { name: "Requests" }));
+    const w = form(d, "WebSocket messages");
+    await user.clear(w.getByLabelText("Max message KiB"));
+    await user.type(w.getByLabelText("Max message KiB"), "256");
+    await user.click(w.getByLabelText("Check text messages with the CRS rules"));
+    await user.selectOptions(w.getByLabelText("Mode"), "enforce");
+    await user.click(w.getByRole("button", { name: /Save/ }));
+    await vi.waitFor(() => expect(api.calls("PUT /api/services/1/websocket")[0]?.json).toEqual({ mode: "enforce", max_message_kib: 256, per_second: 50, crs: true }));
+  });
+
   it("approves script sources, warns about new ones and returns to report-only", async () => {
     const api = mockApi({
       ...base([

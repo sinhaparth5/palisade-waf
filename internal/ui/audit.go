@@ -33,10 +33,10 @@ var auditSkip = map[string]bool{
 // with credentials in it) stays out until someone decides it's safe.
 var auditFields = []string{
 	"action", "addr", "ai_search", "ai_training", "ai_user", "algorithms", "aliases", "app_name", "approved", "audience", "bot_mode", "breach_action", "breach_fields", "burst", "by_session",
-	"canonical", "canonical_host", "captcha_provider", "cert_id", "client_id", "compress", "content_types", "cookie_exempt", "cookie_mode", "country_code", "crawlers", "destination_type",
+	"canonical", "canonical_host", "captcha_provider", "cert_id", "client_id", "compress", "content_types", "cookie_exempt", "crs", "cookie_mode", "country_code", "crawlers", "destination_type",
 	"disabled", "email", "enabled", "events", "exempt", "fail_location", "fail_status", "grace", "group", "health_interval", "health_path", "honeypot_paths", "host", "host_aliases", "ids", "ip", "issuer", "jwks_url",
-	"jwt_mode", "keep", "label", "large_js", "lb_policy", "login_paths", "maintenance", "malware_scan", "match_type", "max_active", "max_body_kib", "methods", "mode", "mtls_mode",
-	"multipart_mb", "name", "note", "openapi_mode", "origins", "path", "path_rules", "policy_max_kib", "policy_methods", "policy_mode", "policy_types", "prefix", "prefixes", "read_only",
+	"jwt_mode", "keep", "label", "large_js", "lb_policy", "login_paths", "maintenance", "malware_scan", "match_type", "max_active", "max_body_kib", "max_message_kib", "methods", "mode", "mtls_mode",
+	"multipart_mb", "name", "note", "openapi_mode", "origins", "path", "path_rules", "per_second", "policy_max_kib", "policy_methods", "policy_mode", "policy_types", "prefix", "prefixes", "read_only",
 	"reason", "response_inspect", "role", "rps", "rule_id", "rule_type", "service", "service_id", "service_limit", "session_cookie", "threshold", "tools", "trusted_ips", "ttl", "ttl_ceiling", "ttl_floor",
 	"user_fields", "user_limit", "waiting_room", "window_days", "window_mins", "wr_crawlers", "wr_max",
 }

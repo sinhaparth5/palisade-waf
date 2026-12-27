@@ -50,6 +50,7 @@ var configSteps = []configStep{
 	{"service_cookie_policy", migrateServiceCookiePolicyTable},
 	{"service_request_policy", migrateServiceRequestPolicyTable},
 	{"service_stuffing", migrateServiceStuffingTable},
+	{"service_websocket", migrateServiceWebSocketTable},
 	{"service_api_learn", migrateServiceAPILearnTable},
 	{"csp_approved", migrateCSPApprovedTable},
 	{"service_csp_enforce", migrateCSPEnforceTable},

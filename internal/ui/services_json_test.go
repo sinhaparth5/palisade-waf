@@ -277,6 +277,12 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/policy", svcPolicy{Mode: "log", MaxBodyKiB: -1}, "max_body_kib"},
 		{"/responses", map[string]string{"mode": "redact"}, "mode"},
 		{"/stuffing", svcStuffing{Mode: "block"}, "mode"},
+		{"/websocket", svcWebSocket{Mode: "block"}, "mode"},
+		{"/websocket", svcWebSocket{Mode: "log"}, "max_message_kib"},
+		{"/websocket", svcWebSocket{Mode: "log", MaxMessageKiB: 16385}, "max_message_kib"},
+		{"/websocket", svcWebSocket{Mode: "log", CRS: true}, "max_message_kib"},
+		{"/websocket", svcWebSocket{Mode: "log", MaxMessageKiB: 2048, CRS: true}, "max_message_kib"},
+		{"/websocket", svcWebSocket{Mode: "log", PerSecond: -1}, "per_second"},
 		{"/stuffing", svcStuffing{Mode: "log", UserFields: []string{"user;name"}, FailStatus: []int{401}, UserLimit: 5, WindowMins: 10}, "user_fields"},
 		{"/stuffing", svcStuffing{Mode: "log", FailStatus: []int{99}, UserLimit: 5, WindowMins: 10}, "fail_status"},
 		{"/stuffing", svcStuffing{Mode: "log", UserLimit: 5, WindowMins: 10}, "fail_status"},
@@ -304,6 +310,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	if st := env.services(t, env.session)[0].Stuffing; !reflect.DeepEqual(st, stuffingDefaults) {
 		t.Errorf("stuffing before any save = %+v, want the defaults", st)
 	}
+	if w := env.services(t, env.session)[0].WebSocket; w != webSocketDefaults {
+		t.Errorf("websocket before any save = %+v, want the defaults", w)
+	}
 	for _, tc := range []struct {
 		path string
 		body any
@@ -316,6 +325,7 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 		{"/cookies", svcCookies{true, []string{"csrftoken, theme"}}},
 		{"/policy", svcPolicy{Mode: "enforce", Methods: []string{"get", "post"}, ContentTypes: []string{"application/json"}, MaxBodyKiB: 1024}},
 		{"/responses", map[string]string{"mode": "block"}},
+		{"/websocket", svcWebSocket{Mode: "enforce", MaxMessageKiB: 256, PerSecond: 20, CRS: true}},
 		{"/stuffing", svcStuffing{Mode: "enforce", UserFields: []string{"email login"}, FailStatus: []int{401}, FailLocation: " /login?error ", UserLimit: 5, WindowMins: 15}},
 	} {
 		if rec := env.doJSON(env.session, http.MethodPut, svc+tc.path, tc.body, nil); rec.Code != http.StatusNoContent {
@@ -343,6 +353,9 @@ func TestServicesJSONRequestChecks(t *testing.T) {
 	}
 	if st := s.Stuffing; !reflect.DeepEqual(st, svcStuffing{"enforce", []string{"email", "login"}, []int{401}, "/login?error", 5, 0, 15}) {
 		t.Errorf("stuffing = %+v", st)
+	}
+	if w := s.WebSocket; w != (svcWebSocket{"enforce", 256, 20, true}) {
+		t.Errorf("websocket = %+v", w)
 	}
 	if s.Responses != "block" {
 		t.Errorf("responses = %q", s.Responses)
