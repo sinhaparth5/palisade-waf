@@ -14,6 +14,11 @@ rather than growing this file forever.
 
 ## [Unreleased]
 
+- (#325) Install Palisade Pro with `install.sh` (`PALISADE_PRO=1`)
+- (#325) Link owners on the free build to Pro pricing
+- (#325) Extension hooks for add-ons: sign-in, access scopes, change approval, logs, branding and response checks
+- (#325) Send a threat-intel feed's key as a Bearer token
+
 ## [3.7.0] - 2026-12-27
 
 - (#399) Rate limit by header, cookie or JWT subject, not only by IP
